@@ -608,9 +608,28 @@ async function createCashSale(request, env, identity, membership, context) {
   const receiptDate = new Date(Date.now() + 3 * 60 * 60 * 1000).toISOString().slice(0, 10).replace(/-/g, "");
   const receiptNumber = "OTY-" + receiptDate + "-" + saleId.slice(0, 8).toUpperCase();
   const journalNumber = "JRN-" + journalId.slice(0, 12).toUpperCase();
+  const issuedReceiptId = crypto.randomUUID();
+  // The legacy receipt schema requires a unique verification hash. This
+  // random, server-only value is never retained or issued as a claim code.
+  // Customer access must be through authenticated account ownership instead.
+  const reservedVerificationHash = await sha256(crypto.randomUUID() + crypto.randomUUID());
+  // Construct the receipt from server-resolved product/price snapshots, not
+  // the request. Never include cost, cash-session, actor or customer PII.
+  const receiptSnapshot = {
+    version: 1, receiptNumber, currency: "UGX", paymentMethod: "CASH",
+    subtotalAmount: amounts.value.subtotalAmount, discountAmount: amounts.value.discountAmount,
+    taxAmount: amounts.value.taxAmount, totalAmount: amounts.value.totalAmount,
+    lines: amounts.value.lines.map(line => ({
+      name: productMap.get(line.productId).name,
+      quantity: line.quantity,
+      unitPriceAmount: line.unitPriceAmount,
+      discountAmount: line.discountAmount,
+      lineTotalAmount: line.lineTotalAmount,
+    })),
+  };
   const resultBody = {
     data: {
-      id: saleId, receiptNumber, status: "COMPLETED", currency: "UGX",
+      id: saleId, receiptNumber, issuedReceiptId, status: "COMPLETED", currency: "UGX",
       subtotalAmount: amounts.value.subtotalAmount, discountAmount: 0, taxAmount: 0,
       totalAmount: amounts.value.totalAmount, costAmount: amounts.value.costAmount,
       cashSessionId: session.id,
@@ -658,6 +677,13 @@ async function createCashSale(request, env, identity, membership, context) {
   }
 
   statements.push(
+    // Issuance and its database-triggered audit event commit with the sale,
+    // payment, stock, journal and idempotency record; no external delivery.
+    env.DB.prepare(
+      "INSERT INTO issued_receipts (id,company_id,branch_id,receipt_number,receipt_kind,source_type,source_id,issue_status,currency,total_amount,receipt_snapshot_json,verification_token_hash,idempotency_key,issued_by) VALUES (?1,?2,?3,?4,'RETAIL_SALE','SALE',?5,'ISSUED','UGX',?6,?7,?8,?9,?10)"
+    ).bind(issuedReceiptId, context.companyId, context.scopedBranchId, receiptNumber, saleId,
+      amounts.value.totalAmount, JSON.stringify(receiptSnapshot), reservedVerificationHash,
+      "RETAIL_SALE:" + saleId, identity.userId),
     env.DB.prepare(
       "UPDATE cash_sessions SET expected_closing_amount=COALESCE(expected_closing_amount,opening_amount)+?1 WHERE company_id=?2 AND id=?3 AND status='OPEN'"
     ).bind(amounts.value.totalAmount, context.companyId, session.id),
