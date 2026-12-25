@@ -135,7 +135,7 @@ test("unknown identities cannot query agency readiness", async () => {
   assert.equal(calls.queries.filter(query => !query.sql.includes("omni_staff_memberships")).length, 0);
 });
 
-test("transaction creation remains disabled after exposing read-only readiness", async () => {
+test("retired agency transaction route is absent; historical readiness stays read-only", async () => {
   const { env, calls } = makeEnv();
   const response = await worker.fetch(new Request("https://otyapoint.test/api/agency-transactions", {
     method: "POST",
@@ -149,11 +149,8 @@ test("transaction creation remains disabled after exposing read-only readiness",
       customerReference: "synthetic-customer"
     })
   }), env);
-  assert.equal(response.status, 501);
-  assert.deepEqual(await response.json(), {
-    error: "provider_adapter_required",
-    detail: "No provider call was made and no agency transaction was recorded."
-  });
+  assert.equal(response.status, 404);
+  assert.equal((await response.json()).error, "not_found");
   assert.equal(calls.writes, 0);
   assert.equal(calls.batches, 0);
   assert.equal(calls.queries.filter(query => !query.sql.includes("omni_staff_memberships")).length, 0);

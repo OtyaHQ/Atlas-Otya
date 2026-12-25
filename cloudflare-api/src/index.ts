@@ -1026,10 +1026,6 @@ const worker = {
         return json({ data: result.results, requestId: rid });
       }
 
-      if (request.method === "POST" && url.pathname === "/api/agency-transactions") {
-        return json({ error: "provider_adapter_required", detail: "No provider call was made and no agency transaction was recorded." }, 501);
-      }
-
       if (request.method === "GET" && url.pathname === "/api/ledger") {
         if (!canManage(staff)) return json({ error: "forbidden" }, 403);
         const type = url.searchParams.get("type");

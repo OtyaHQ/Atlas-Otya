@@ -99,7 +99,18 @@ test("real backend boots all canonical migrations, enforces authentication, and 
     const sessionResponse = await post("/v1/cash/sessions", { cashAccountId: drawer.id, openingAmount: 0 }, "portable-session-01");
     assert.equal(sessionResponse.status, 201, await sessionResponse.clone().text());
     const session = (await sessionResponse.json()).data;
-    const saleBody = { paymentMethod: "CASH", cashSessionId: session.id, items: [{ productId: product.id, quantity: 2 }] };
+    db.sqlite.prepare("INSERT INTO customers(id,company_id,customer_ref,display_name,email) VALUES (?,?,?,?,?)").run("synthetic-customer",data.company.id,"SAMPLE","Original Customer","private@example.invalid");
+    const saleBody = { paymentMethod: "CASH", cashSessionId: session.id, items: [{ productId: product.id, quantity: 2 }],customerId:"synthetic-customer",tenderedAmount:5000 };
+    assert.equal((await post("/v1/sales",{...saleBody,tenderedAmount:2000},"portable-insufficient-tender")).status,409);
+    // Receipt issuance failure must roll back the whole sale, not leave a paid
+    // order, consumed stock or cash ledger without a receipt.
+    db.sqlite.exec("CREATE TRIGGER synthetic_reject_receipt BEFORE INSERT ON issued_receipts BEGIN SELECT RAISE(ABORT,'synthetic receipt failure'); END");
+    assert.equal((await post("/v1/sales",saleBody,"portable-receipt-failure")).status,500);
+    assert.equal(await db.DB.prepare("SELECT count(*) AS n FROM sales").first("n"),0);
+    assert.equal(await db.DB.prepare("SELECT count(*) AS n FROM issued_receipts").first("n"),0);
+    assert.equal(await db.DB.prepare("SELECT sum(quantity_delta) AS n FROM stock_movements").first("n"),5);
+    assert.equal(await db.DB.prepare("SELECT count(*) AS n FROM payment_intents").first("n"),0);
+    db.sqlite.exec("DROP TRIGGER synthetic_reject_receipt");
     const saleResponse = await post("/v1/sales", saleBody, "portable-sale-001");
     assert.equal(saleResponse.status, 201, await saleResponse.clone().text());
     const postedSale = (await saleResponse.json()).data;
@@ -108,10 +119,24 @@ test("real backend boots all canonical migrations, enforces authentication, and 
     assert.equal(purchaseResponse.status, 200, await purchaseResponse.clone().text());
     const purchase = (await purchaseResponse.json()).data;
     assert.equal(purchase.paymentState, "CASH_RECORDED");
-    assert.equal(purchase.customerLinked, false);
+    assert.equal(purchase.customerLinked, true);
+    assert.equal(purchase.receiptDetails.customerName,"Original Customer");
+    assert.equal(purchase.receiptDetails.staffName,"Owner");
+    assert.equal(purchase.receiptDetails.tenderedAmount,5000);
+    assert.equal(purchase.receiptDetails.changeAmount,2000);
+    assert.equal(purchase.receiptDetails.sellerName,null);
+    assert.equal(JSON.stringify(purchase).includes("private@example.invalid"),false);
+    db.sqlite.prepare("UPDATE customers SET display_name=? WHERE id=?").run("Updated Customer","synthetic-customer");
+    db.sqlite.prepare("UPDATE staff_memberships SET display_name=? WHERE company_id=?").run("Updated Staff",data.company.id);
+    const historical=(await (await call(lookupPath,{headers:retailHeaders})).json()).data;
+    assert.equal(historical.receiptDetails.customerName,"Original Customer");
+    assert.equal(historical.receiptDetails.staffName,"Owner");
     assert.equal(purchase.totalAmount, 3000);
     assert.deepEqual(purchase.items, [{sku:"TEST-01",name:"Synthetic item",quantity:2,unitPrice:1500,total:3000}]);
-    assert.equal(purchase.receiptStatus, "NOT_ISSUED");
+    assert.equal(purchase.receiptStatus, "ISSUED");
+    assert.equal(purchase.cashReceiptPrintable, true);
+    assert.equal(purchase.subtotalAmount,3000);
+    assert.equal(postedSale.receiptStatus, "ISSUED");
     assert.equal(JSON.stringify(purchase).includes("cost"), false);
     assert.equal((await call(lookupPath, {headers})).status, 400);
     assert.equal((await call(lookupPath, {headers:retailHeaders,token:"synthetic-other"})).status, 403);
@@ -121,12 +146,157 @@ test("real backend boots all canonical migrations, enforces authentication, and 
     const saleReplay = await post("/v1/sales", saleBody, "portable-sale-001");
     assert.ok([200, 201].includes(saleReplay.status), await saleReplay.clone().text());
     assert.equal((await saleReplay.json()).idempotentReplay, true);
+    // An overlong key cannot truncate into a legitimate idempotency key.
+    assert.equal((await post("/v1/sales",saleBody,"x".repeat(81))).status,400);
+    // Another authorized cashier may work at this branch but cannot replay
+    // another operator's cash sale with a copied request/key.
+    db.sqlite.exec("SAVEPOINT synthetic_replay_scope");
+    try {
+      db.sqlite.prepare("INSERT INTO staff_memberships(id,company_id,branch_id,identity_subject,display_name,role_key,status) VALUES (?,?,?,?,?,'CASHIER','ACTIVE')").run("synthetic-replay-cashier",data.company.id,data.branch.id,"synthetic-other","Other Cashier");
+      db.sqlite.prepare("INSERT INTO staff_work_assignments(id,company_id,staff_membership_id,branch_id,work_area,duty_role,status,idempotency_key,request_fingerprint,reason,created_by) VALUES (?,?,?,?,'RETAIL','OPERATOR','ACTIVE',?,?,?,?)").run("synthetic-replay-assignment",data.company.id,"synthetic-replay-cashier",data.branch.id,"synthetic-replay-assignment","test-fingerprint","Synthetic replay scope test","synthetic-owner");
+      const denied=await call("/v1/sales",{token:"synthetic-other",method:"POST",body:saleBody,headers:{...retailHeaders,"idempotency-key":"portable-sale-001"}});
+      assert.equal(denied.status,403,await denied.clone().text());
+      assert.equal((await denied.json()).error,"cash_session_operator_mismatch");
+    } finally { db.sqlite.exec("ROLLBACK TO synthetic_replay_scope; RELEASE synthetic_replay_scope"); }
+
     assert.equal(await db.DB.prepare("SELECT count(*) AS n FROM sales").first("n"), 1);
+    assert.equal(await db.DB.prepare("SELECT count(*) AS n FROM issued_receipts").first("n"), 1);
+    assert.equal(await db.DB.prepare("SELECT count(*) AS n FROM receipt_events WHERE event_type='ISSUED'").first("n"), 1);
+    const receiptRecord = await db.DB.prepare("SELECT receipt_snapshot_json FROM issued_receipts").first();
+    assert.equal(JSON.parse(receiptRecord.receipt_snapshot_json).receiptNumber,postedSale.receiptNumber);
+    assert.equal(receiptRecord.receipt_snapshot_json.includes("cost"),false);
+    assert.throws(()=>db.sqlite.exec("UPDATE issued_receipts SET receipt_snapshot_json='{}'"),/RECEIPT_IMMUTABLE/);
+    assert.equal(await db.DB.prepare("SELECT count(*) AS n FROM receipt_events WHERE event_type='ISSUED'").first("n"),1);
     assert.equal(await db.DB.prepare("SELECT sum(quantity_delta) AS n FROM stock_movements").first("n"), 3);
     assert.equal(await db.DB.prepare("SELECT expected_closing_amount AS n FROM cash_sessions WHERE id=?1").bind(session.id).first("n"), 3000);
     const journals = await db.DB.prepare("SELECT e.id,e.status,SUM(l.debit_amount) AS debit,SUM(l.credit_amount) AS credit FROM journal_entries e JOIN journal_lines l ON e.id=l.journal_entry_id GROUP BY e.id").all();
     assert.equal(journals.results.length, 2);
     assert.ok(journals.results.every(row => row.status === "POSTED" && row.debit === row.credit && row.debit > 0));
+    // In a synthetic rollback-only transaction, simulate a drawer mapping that
+    // no longer agrees with the original posted journal. The sale and payment
+    // still exist but the lookup must fail closed.
+    db.sqlite.exec("BEGIN");
+    try {
+      db.sqlite.exec("UPDATE cash_accounts SET ledger_account_id=(SELECT id FROM ledger_accounts WHERE account_code='4000' AND ledger_accounts.company_id=cash_accounts.company_id) WHERE account_type='CASH_DRAWER' AND work_area='RETAIL'");
+      const mismatch=(await (await call(lookupPath,{headers:retailHeaders})).json()).data;
+      assert.equal(mismatch.paymentState,"RECORD_REVIEW");
+      assert.equal(mismatch.cashReceiptPrintable,false);
+    } finally { db.sqlite.exec("ROLLBACK"); }
+    assert.equal((await (await call(lookupPath,{headers:retailHeaders})).json()).data.cashReceiptPrintable,true);
+    // Independently rehearse serialized sale and partial collection in a
+    // disposable copy so real batch transactions still commit.
+    const baseDb=db;
+    const serialFile=join(dir,"serial-rehearsal.sqlite");
+    db.sqlite.prepare("VACUUM INTO ?").run(serialFile);
+    db=openRehearsalDatabase(serialFile);env.DB=db.DB;
+    try {
+      const source=db.sqlite.prepare("SELECT id FROM inventory_locations WHERE branch_id=?").get(data.branch.id).id;
+      db.sqlite.prepare("INSERT INTO branches(id,company_id,branch_code,name,status,is_primary) VALUES (?,?,?,?,?,0)").run("destination-branch",data.company.id,"DEST","Destination","ACTIVE");
+      db.sqlite.prepare("INSERT INTO inventory_locations(id,company_id,branch_id,code,name,status) VALUES (?,?,?,?,?,'ACTIVE')").run("destination-stock",data.company.id,"destination-branch","BR-DEST-MAIN","Destination stock");
+      const transfer={sourceLocationId:source,destinationLocationId:"destination-stock",productId:product.id,quantity:1,reason:"Synthetic confirmed transfer",confirmPhysicalTransfer:true};
+      assert.equal((await post("/v1/retail/transfers",{...transfer,quantity:4},"over-transfer")).status,409);
+      assert.equal(await db.DB.prepare("SELECT count(*) AS n FROM retail_stock_transfers").first("n"),0);
+      const transferResponse=await post("/v1/retail/transfers",transfer,"transfer-001");
+      assert.equal(transferResponse.status,201,await transferResponse.clone().text());
+      assert.equal((await (await post("/v1/retail/transfers",transfer,"transfer-001")).json()).idempotentReplay,true);
+      assert.equal(await db.DB.prepare("SELECT sum(quantity_delta) AS n FROM stock_movements").first("n"),3);
+      assert.equal(await db.DB.prepare("SELECT sum(quantity_delta) AS n FROM stock_movements WHERE location_id='destination-stock'").first("n"),1);
+      const destinationQuote=await call("/v1/retail/collection-quote",{method:"POST",body:{items:[{productId:product.id,quantity:1}]},headers:{...retailHeaders,"x-branch-id":"destination-branch"}});
+      assert.equal(destinationQuote.status,200,await destinationQuote.clone().text());
+      const stockOptions=await call("/v1/retail/stock-options",{headers:retailHeaders});
+      assert.equal(stockOptions.status,200);
+      assert.ok((await stockOptions.json()).data.some(x=>x.location_id==="destination-stock"&&x.quantity_on_hand===1&&x.serial_registration_allowed===1));
+      assert.throws(()=>db.sqlite.exec("DELETE FROM stock_movements WHERE reference_type='RETAIL_TRANSFER'"),/TRANSFER_MOVEMENTS_APPEND_ONLY/);
+      const ordinaryReturn=(quantity)=>({receipt:postedSale.receiptNumber,confirmPhysicalReturn:true,reason:"DEFECTIVE",items:[{sku:"TEST-01",quantity}]});
+      assert.equal((await post("/v1/retail/returns",ordinaryReturn(1),"return-before-pickup")).status,409);
+      const ordinary=(quantity)=>({receipt:postedSale.receiptNumber,confirmPhysicalHandover:true,items:[{sku:"TEST-01",quantity}]});
+      assert.equal((await post("/v1/retail/pickups",ordinary(1),"ordinary-first")).status,201);
+      assert.equal((await (await call(lookupPath,{headers:retailHeaders})).json()).data.pickupStatus,"PARTIAL");
+      assert.equal((await post("/v1/retail/handover",ordinary(2),"old-full-after-partial")).status,409);
+      assert.equal((await post("/v1/retail/pickups",ordinary(2),"ordinary-over")).status,409);
+      assert.equal((await post("/v1/retail/pickups",ordinary(1),"ordinary-second")).status,201);
+      assert.equal((await (await call(lookupPath,{headers:retailHeaders})).json()).data.pickupStatus,"COMPLETE");
+      const returnResponse=await post("/v1/retail/returns",ordinaryReturn(1),"ordinary-return-001");
+      assert.equal(returnResponse.status,201,await returnResponse.clone().text());
+      const returnRecord=(await returnResponse.json()).data;
+      assert.equal(returnRecord.refundIssued,false);assert.equal(returnRecord.stockRestored,false);
+      assert.equal((await (await post("/v1/retail/returns",ordinaryReturn(1),"ordinary-return-001")).json()).idempotentReplay,true);
+      assert.equal((await post("/v1/retail/returns",ordinaryReturn(2),"over-return")).status,409);
+      assert.equal(await db.DB.prepare("SELECT sum(quantity_delta) AS n FROM stock_movements").first("n"),3);
+
+      assert.equal((await post("/v1/retail/serial-units",{productId:product.id,serial:"test-unit-001",confirmSerialTracking:true},"serial-register-001")).status,201);
+      assert.equal((await post("/v1/retail/serial-units",{productId:product.id,serial:"TEST-UNIT-002",confirmSerialTracking:true},"serial-register-002")).status,201);
+      assert.equal((await post("/v1/retail/transfers",transfer,"serialized-transfer-block")).status,409);
+
+      assert.equal((await post("/v1/sales",saleBody,"serial-required-sale")).status,409);
+      const serialSale=await post("/v1/sales",{...saleBody,items:[{productId:product.id,quantity:2,serials:["TEST-UNIT-001","TEST-UNIT-002"]}]},"serial-sale-001");
+      assert.equal(serialSale.status,201,await serialSale.clone().text());
+      const reference=(await serialSale.json()).data.receiptNumber;
+      const serialLookup="/v1/retail/purchase-lookup?receipt="+reference;
+      const before=(await (await call(serialLookup,{headers:retailHeaders})).json()).data;
+      assert.equal(before.cashReceiptPrintable,true);
+      assert.equal(before.pickupStatus,"NOT_RECORDED");
+      assert.equal(before.pickupItems[0].serials.length,2);
+      const pickup=(serial)=>({receipt:reference,confirmPhysicalHandover:true,items:[{sku:"TEST-01",quantity:1,...(serial?{serials:[serial]}:{})}]});
+      assert.equal((await post("/v1/retail/pickups",pickup(null),"missing-serial-pickup")).status,409);
+      assert.equal((await post("/v1/retail/pickups",pickup("WRONG-UNIT"),"wrong-serial-pickup")).status,409);
+      const part=await post("/v1/retail/pickups",pickup("TEST-UNIT-001"),"partial-pickup-001");
+      assert.equal(part.status,201,await part.clone().text());
+      const middle=(await (await call(serialLookup,{headers:retailHeaders})).json()).data;
+      assert.equal(middle.pickupStatus,"PARTIAL");assert.equal(middle.pickupItems[0].remaining,1);
+      assert.equal((await post("/v1/retail/pickups",pickup("TEST-UNIT-001"),"duplicate-serial-pickup")).status,409);
+      assert.equal((await post("/v1/retail/pickups",pickup("TEST-UNIT-001"),"partial-pickup-001")).status,200);
+      const complete=await post("/v1/retail/pickups",pickup("TEST-UNIT-002"),"partial-pickup-002");
+      assert.equal(complete.status,201,await complete.clone().text());
+      const after=(await (await call(serialLookup,{headers:retailHeaders})).json()).data;
+      assert.equal(after.pickupStatus,"COMPLETE");assert.equal(after.pickupItems[0].remaining,0);
+      const serializedReturn=(serial)=>({receipt:reference,confirmPhysicalReturn:true,reason:"DEFECTIVE",items:[{sku:"TEST-01",quantity:1,serials:[serial]}]});
+      assert.equal((await post("/v1/retail/returns",serializedReturn("WRONG-UNIT"),"wrong-serial-return")).status,409);
+      assert.equal((await post("/v1/retail/returns",serializedReturn("TEST-UNIT-001"),"serial-return-001")).status,201);
+      assert.equal((await post("/v1/retail/returns",serializedReturn("TEST-UNIT-001"),"serial-return-duplicate")).status,409);
+      assert.equal(await db.DB.prepare("SELECT count(*) AS n FROM retail_return_serials").first("n"),1);
+      const returnView=(await (await call(serialLookup,{headers:retailHeaders})).json()).data;
+      assert.equal(returnView.returnItems[0].collected,1);
+      assert.equal(returnView.returnItems[0].remaining,1);
+      assert.equal(returnView.returnItems[0].serials.find(x=>x.serial==="TEST-UNIT-001").collected,true);
+
+      assert.equal((await post("/v1/retail/pickups",pickup("TEST-UNIT-002"),"over-pickup-001")).status,409);
+      assert.equal((await post("/v1/sales",{...saleBody,items:[{productId:product.id,quantity:1,serials:["TEST-UNIT-001"]}]},"duplicate-serial-sale")).status,409);
+      assert.equal(await db.DB.prepare("SELECT count(*) AS n FROM retail_pickup_serials").first("n"),2);
+      assert.equal(await db.DB.prepare("SELECT count(*) AS n FROM payment_intents").first("n"),2);
+    } finally {db.close();db=baseDb;env.DB=db.DB;rmSync(serialFile,{force:true});}
+
+    const handover={receipt:postedSale.receiptNumber,confirmPhysicalHandover:true,items:[{sku:"TEST-01",quantity:2}]};
+    assert.equal((await call("/v1/retail/handover",{method:"POST",body:handover,token:null,headers:{...retailHeaders,"idempotency-key":"unauthorized-handover"}})).status,401);
+    assert.equal((await call("/v1/retail/handover",{method:"POST",body:handover,token:"synthetic-other",headers:{...retailHeaders,"idempotency-key":"unauthorized-other"}})).status,403);
+    assert.equal((await call("/v1/retail/handover",{method:"POST",body:handover,headers:{...retailHeaders,"x-branch-id":"unknown-branch","idempotency-key":"wrong-branch-handover"}})).status,403);
+    assert.equal((await post("/v1/retail/handover",{...handover,items:[{sku:"TEST-01",quantity:1}]},"portable-handover-wrong")).status,409);
+    assert.equal((await post("/v1/retail/handover",{...handover,confirmPhysicalHandover:false},"portable-handover-unconfirmed")).status,400);
+    // A direct bad quantity insert must fail even outside the handler.
+    assert.throws(()=>db.sqlite.prepare("INSERT INTO retail_handover_events(id,company_id,branch_id,sale_id,actor_id,idempotency_key,request_fingerprint,items_json) VALUES (?,?,?,?,?,?,?,?)").run("bad-event",data.company.id,data.branch.id,postedSale.id,"synthetic-owner","bad-direct","bad",JSON.stringify([{sku:"TEST-01",quantity:1}])),/HANDOVER_QUANTITIES_MUST_MATCH_SALE/);
+    db.sqlite.exec("BEGIN");
+    try {
+      db.sqlite.exec("UPDATE issued_receipts SET issue_status='VOIDED',voided_by='synthetic-owner',voided_at=CURRENT_TIMESTAMP,void_reason='synthetic reversal test'");
+      assert.equal((await post("/v1/retail/handover",handover,"portable-handover-reversed")).status,409);
+    } finally {db.sqlite.exec("ROLLBACK");}
+    const handoverResponse=await post("/v1/retail/handover",handover,"portable-handover-correct");
+    assert.equal(handoverResponse.status,201,await handoverResponse.clone().text());
+    const receiptHandover=(await handoverResponse.json()).data;
+    assert.equal(receiptHandover.kind,"STAFF_QUANTITY_ACKNOWLEDGEMENT");
+    assert.ok(receiptHandover.handoverRecordedAt);
+    const retry=await post("/v1/retail/handover",handover,"portable-handover-correct");
+    assert.equal(retry.status,200);
+    assert.equal((await retry.json()).idempotentReplay,true);
+    assert.equal((await post("/v1/retail/handover",{...handover,items:[{sku:"OTHER",quantity:2}]},"portable-handover-correct")).status,409);
+    assert.equal((await post("/v1/retail/handover",handover,"portable-handover-duplicate")).status,409);
+    assert.equal(await db.DB.prepare("SELECT count(*) AS n FROM retail_handover_events").first("n"),1);
+    assert.throws(()=>db.sqlite.exec("DELETE FROM retail_handover_events"),/HANDOVER_APPEND_ONLY/);
+    assert.throws(()=>db.sqlite.exec("UPDATE retail_handover_events SET items_json='[]'"),/HANDOVER_APPEND_ONLY/);
+    assert.equal((await (await call(lookupPath,{headers:retailHeaders})).json()).data.handoverRecordedAt,receiptHandover.handoverRecordedAt);
+    assert.equal(await db.DB.prepare("SELECT sum(quantity_delta) AS n FROM stock_movements").first("n"),3);
+    assert.equal(await db.DB.prepare("SELECT count(*) AS n FROM payment_intents").first("n"),1);
+
+
     assert.equal((await post("/v1/sales", { ...saleBody, items: [{ productId: product.id, quantity: 4 }] }, "portable-sale-002")).status, 409);
     assert.equal(await db.DB.prepare("SELECT count(*) AS n FROM payment_intents WHERE provider_code <> 'CASH'").first("n"), 0);
     assert.equal(await db.DB.prepare("SELECT count(*) AS n FROM payment_intents WHERE provider_code='CASH' AND amount=3000 AND status='SUCCEEDED'").first("n"), 1);
@@ -157,6 +327,8 @@ test("real backend boots all canonical migrations, enforces authentication, and 
     env.DB = db.DB;
     assert.equal((await call("/health")).status, 200);
     assert.equal(await db.DB.prepare("SELECT count(*) AS n FROM sales").first("n"), 1);
+    assert.equal(await db.DB.prepare("SELECT count(*) AS n FROM issued_receipts").first("n"), 1);
+    assert.equal(await db.DB.prepare("SELECT count(*) AS n FROM receipt_events WHERE event_type='ISSUED'").first("n"), 1);
     assert.equal(await db.DB.prepare("SELECT sum(quantity_delta) AS n FROM stock_movements").first("n"), 3);
 
     assert.deepEqual(db.sqlite.prepare("PRAGMA foreign_key_check").all(), []);
@@ -200,11 +372,16 @@ test("real backend boots all canonical migrations, enforces authentication, and 
       assert.equal((await overview.json()).data.sales.completedAmountUGX, 3000);
       const restoredPurchase = await http(lookupPath);
       assert.equal(restoredPurchase.status, 200, await restoredPurchase.clone().text());
-      assert.deepEqual((await restoredPurchase.json()).data,purchase);
+      assert.deepEqual((await restoredPurchase.json()).data,{...purchase,handoverRecordedAt:receiptHandover.handoverRecordedAt,lastPickupAt:receiptHandover.handoverRecordedAt,pickupStatus:"COMPLETE",pickupAllowed:false,pickupItems:[{sku:"TEST-01",quantity:2,collected:2,remaining:0,serials:[]}],returnAllowed:true,returnItems:[{sku:"TEST-01",quantity:2,collected:0,remaining:2,serials:[]}]});
       assert.equal((await http(lookupPath,"synthetic-other")).status,403);
       assert.equal((await http("/v1/sales", "synthetic-owner", { method: "POST" })).status, 405);
       assert.equal((await http("/v1/customers")).status, 404);
       assert.equal(await db.DB.prepare("SELECT count(*) AS n FROM sales").first("n"), 1);
+    assert.equal(await db.DB.prepare("SELECT count(*) AS n FROM issued_receipts").first("n"), 1);
+    assert.equal(await db.DB.prepare("SELECT count(*) AS n FROM receipt_events WHERE event_type='ISSUED'").first("n"), 1);
+    const restoredReceiptRecord = await db.DB.prepare("SELECT receipt_snapshot_json FROM issued_receipts").first();
+    assert.equal(JSON.parse(restoredReceiptRecord.receipt_snapshot_json).receiptNumber,postedSale.receiptNumber);
+    assert.equal(restoredReceiptRecord.receipt_snapshot_json.includes("cost"),false);
     } finally { await host.close(); }
 
   } finally { db?.close(); rmSync(dir, { recursive: true, force: true }); }
@@ -284,4 +461,45 @@ test("Atlas archive and writer share one exclusive marker and reject hard-link a
     await assert.rejects(host.listen(),/closed/);
     assert.ok(createAtlasArchive({database:file,key}).digest);
   }finally{await host?.close();db?.close();rmSync(root,{recursive:true,force:true});}
+});
+
+
+test("clean production-shaped installation accepts only Otya Core Limited and keeps operations locked until legal review", async () => {
+  const db = openRehearsalDatabase();
+  try {
+    bootstrapRehearsal(db.sqlite);
+    const env = { DB: db.DB, ENVIRONMENT: "production", OTYAPOINT_BOOTSTRAP_OWNER_ID: "founder", OID: {
+      async fetch(request) {
+        const subject = request.headers.get("authorization")?.slice(7);
+        return Response.json({ ok: true, user_id: subject, email: subject + "@local.invalid", email_verified: true });
+      },
+    } };
+    const call = (path, body, subject = "founder", key = "company-setup-001", method = body ? "POST" : "GET") =>
+      worker.fetch(new Request("https://opoint.invalid" + path, {
+        method, headers: { authorization: "Bearer " + subject, "content-type": "application/json", "idempotency-key": key },
+        ...(body ? {body: JSON.stringify(body)} : {}),
+      }), env);
+    const payload = {displayName: "Otya Core Limited", legalName: "Otya Core Limited", branchName: "Lwengo Main Branch", ownerName: "Synthetic Founder"};
+    assert.equal((await call("/v1/companies", payload, "other-user")).status, 403);
+    assert.equal((await call("/v1/companies", {...payload, legalName: "Another company"})).status, 400);
+    assert.equal(db.sqlite.prepare("SELECT COUNT(*) AS n FROM companies").get().n, 0);
+    const created = await call("/v1/companies", payload);
+    assert.equal(created.status, 201, await created.clone().text());
+    const company = (await created.json()).data.company;
+    assert.equal(company.legalName, "Otya Core Limited");
+    assert.equal(company.status, "SETUP");
+    assert.equal((await call("/v1/companies", payload, "founder", "company-setup-002")).status, 409);
+    assert.equal(db.sqlite.prepare("SELECT COUNT(*) AS n FROM companies").get().n, 1);
+    const scope = "?companyId=" + company.id;
+    const mismatch = await call("/v1/governance/legal-profile" + scope, {registeredName:"Another company"}, "founder", "profile-001", "PUT");
+    assert.equal(mismatch.status, 400, await mismatch.clone().text());
+    assert.equal((await mismatch.json()).error, "company_identity_mismatch");
+    assert.equal(db.sqlite.prepare("SELECT COUNT(*) AS n FROM company_legal_profiles").get().n, 0);
+    const saved = await call("/v1/governance/legal-profile" + scope, {registeredName:"Otya Core Limited", jurisdictionCode:"UG"}, "founder", "profile-002", "PUT");
+    assert.equal(saved.status, 200, await saved.clone().text());
+    const readiness = await call("/v1/governance/activation-readiness" + scope);
+    assert.equal(readiness.status, 200, await readiness.clone().text());
+    assert.equal((await readiness.json()).data.readyToActivate, false);
+    assert.equal(db.sqlite.prepare("SELECT status FROM companies").get().status, "SETUP");
+  } finally { db.close(); }
 });

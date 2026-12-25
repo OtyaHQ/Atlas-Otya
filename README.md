@@ -2,7 +2,7 @@
 
 **Business operations, retail and financial services — by Otya.**
 
-Atlas is the private business workspace in the Otya ecosystem. It brings retail operations, inventory, cash management, mobile-money agency workflows, bill payments, staff operations and financial reporting into Atlas Web, the secure private staff and management website.
+Atlas is the private business workspace in the Otya ecosystem. It brings retail operations, inventory, cash management, staff operations and financial reporting into Atlas Web, the secure private staff and management website.
 
 Atlas is a private workspace within the single Otya brand. Otya Holdings Limited is the intended parent entity; do not present it as incorporated until registration is complete. Existing technical identifiers remain in place for compatibility.
 
@@ -32,8 +32,7 @@ Atlas owns company membership, branch permissions, retail, inventory and financi
 - Retail POS, products, stock, suppliers, purchases, sales, receipts, returns and refunds.
 - Business branches, staff, permissions, shift handover and approvals.
 - Cashbook, cash drawer, provider float, commissions and reconciliation.
-- Mobile-money agency flows for supported providers.
-- Airtime, data and bill-payment workflows.
+- Independent historical accounting and reconciliation for transactions performed outside Atlas.
 - Payment provider integrations and verified webhook processing.
 - Financial journal, audit history, reporting and export.
 - Notifications, real-time operational updates and incident alerts.

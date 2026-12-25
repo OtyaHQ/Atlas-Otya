@@ -250,6 +250,7 @@ export async function getOtyaSession(request: Request): Promise<SessionLookup> {
       ? membershipBody.data as JsonRecord
       : {};
     if (responseData.userId !== userId || !Array.isArray(responseData.memberships) ||
+        responseData.memberships.length > 1 ||
         responseData.memberships.some(member => !member || typeof member !== "object" || Array.isArray(member))) {
       return { error: "company_response_invalid", status: 503, cookieHeaders };
     }
@@ -278,7 +279,7 @@ export async function getOtyaSession(request: Request): Promise<SessionLookup> {
 export async function proxyOpointRequest(
   request: Request,
   path: string,
-  options: { requireSameOrigin?: boolean; maxBodyBytes?: number } = {},
+  options: { requireSameOrigin?: boolean; requireOwnerBootstrap?: boolean; maxBodyBytes?: number } = {},
 ): Promise<Response> {
   if (options.requireSameOrigin && !hasSameOrigin(request)) {
     return jsonResponse({ error: "same_origin_required" }, 403);
@@ -293,6 +294,10 @@ export async function proxyOpointRequest(
     return jsonResponse({ error: "authentication_required" }, 401, headers);
   }
 
+  if (options.requireOwnerBootstrap && (sessionResult.session.ownerBootstrapAllowed !== true ||
+      sessionResult.session.memberships.length !== 0)) {
+    return jsonResponse({ error: "owner_bootstrap_not_authorized" }, 403, sessionResult.session.cookieHeaders);
+  }
   const bindings = await getOtyaWorkerBindings();
   if (!bindings?.OPOINT_API) {
     return jsonResponse({ error: "company_service_unavailable" }, 503, sessionResult.session.cookieHeaders);
@@ -338,4 +343,3 @@ export async function proxyOpointRequest(
     return jsonResponse({ error: "company_service_unavailable" }, 503, sessionResult.session.cookieHeaders);
   }
 }
-

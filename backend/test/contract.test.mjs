@@ -76,3 +76,35 @@ test("company bootstrap requires the configured OID founder identity and an idem
   assert.match(block, /JSON\.stringify\(\{ displayName, legalName, branchName, ownerName \}\)/);
   assert.match(block, /idempotency_key_reused_with_different_request/);
 });
+
+test("physical SIM transactions and biller directory remain unavailable even if execution flags are enabled", async () => {
+  let touched = false;
+  const env = {
+    PAYMENT_EXECUTION_ENABLED: "true", PROVIDER_EXECUTION_ENABLED: "true",
+    DB: { prepare() { touched = true; throw new Error("unexpected database access"); } },
+    OID: { fetch() { touched = true; throw new Error("unexpected upstream request"); } },
+  };
+  for (const [method, path] of [
+    ["GET", "/v1/billers"], ["GET", "/v1/billers/anything"],
+    ["POST", "/v1/billers"], ["POST", "/v1/agency/operations"],
+    ["POST", "/v1/agency/deposits"], ["POST", "/v1/agency/withdrawals"],
+    ["POST", "/v1/agency/bills"], ["PATCH", "/v1/agency/operations/old"],
+    ["POST", "/v1/payment-intents"], ["POST", "/v1/payment-intents/old/execute"],
+    ["DELETE", "/v1/payment-intents/old"],
+  ]) {
+    const response = await worker.fetch(new Request("https://opoint.invalid" + path,
+      { method, headers: { authorization: "Bearer synthetic-token" } }), env);
+    assert.equal(response.status, 404, method + " " + path);
+  }
+  // Existing audit reads remain authenticated, rather than being public.
+  for (const path of ["/v1/agency/operations", "/v1/payment-intents"]) {
+    assert.equal((await worker.fetch(new Request("https://opoint.invalid" + path), env)).status, 401);
+  }
+  const response = await worker.fetch(new Request("https://opoint.invalid/v1/capabilities"), env);
+  const caps = await response.json();
+  for (const flag of ["providerExecutionEnabled", "paymentsEnabled", "agencyOperationsEnabled", "billPaymentsEnabled", "airtimeAndDataEnabled"]) {
+    assert.equal(caps[flag], false, flag);
+  }
+  assert.equal(caps.salesPostingEnabled, true);
+  assert.equal(touched, false);
+});

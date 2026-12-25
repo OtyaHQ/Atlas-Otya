@@ -6,6 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, 
 
 import ProductCatalog from "./product-catalog";
 import PurchaseLookup from "./purchase-lookup";
+import StockControls from "./stock-controls";
 import FinanceControlPanel from "../../dashboard/app/workforce/finance-control-panel";
 import "./browser-views.css";
 import { workspaceRequestFeedback } from "./workspace-request-feedback";
@@ -21,7 +22,7 @@ type Membership = {
   status?: string;
   company_status?: string;
 };
-type Session = { user: { userId: string; email: string; emailVerified: boolean }; memberships: Membership[];  };
+type Session = { user: { userId: string; email: string; emailVerified: boolean }; memberships: Membership[]; ownerBootstrapAllowed: boolean };
 type Branch = { id: string; name: string; district?: string | null; town_council?: string | null };
 type Staff = { membership_id: string; display_name: string; email: string; role_key: string; membership_status: string; branch_name?: string | null };
 type Invitation = { id: string; email: string; display_name: string; role_key: string; status: string; delivery_status: string; expires_at: string; branch_name?: string | null };
@@ -32,6 +33,9 @@ type StaffAssignment = { id: string; staff_membership_id: string; display_name: 
 type ActivationReadiness = { companyStatus: string; readyToActivate: boolean; blockers: Array<{ code: string; message: string }> };
 type LegalProfile = {
   registered_name?: string | null;
+  incorporated_on?: string | null;
+  registration_reference?: string | null;
+  registered_office?: string | null;
   legal_form?: string;
   incorporation_status?: string;
   incorporation_document_id?: string | null;
@@ -82,6 +86,10 @@ export default function OtyaWorkspace() {
   const [pendingMemberships, setPendingMemberships] = useState<PendingMembership[]>([]);
   const [pendingMembershipsLoaded, setPendingMembershipsLoaded] = useState(false);
   const [companyId, setCompanyId] = useState("");
+  const [ownerName, setOwnerName] = useState("");
+  const [firstBranch, setFirstBranch] = useState("Lwengo Main Branch");
+  const [ownerSetupBusy, setOwnerSetupBusy] = useState(false);
+  const bootstrapAttempt = useRef<{ payload: string; key: string } | null>(null);
   const [branches, setBranches] = useState<Branch[]>([]);
   const [staff, setStaff] = useState<Staff[]>([]);
   const [invitations, setInvitations] = useState<Invitation[]>([]);
@@ -106,6 +114,9 @@ export default function OtyaWorkspace() {
   const [legalProfile, setLegalProfile] = useState<LegalProfile | null>(null);
   const [legalRegisteredName, setLegalRegisteredName] = useState("");
   const [legalForm, setLegalForm] = useState("UNKNOWN");
+  const [incorporatedOn, setIncorporatedOn] = useState("");
+  const [registrationReference, setRegistrationReference] = useState("");
+  const [registeredOffice, setRegisteredOffice] = useState("");
   const [incorporationStatus, setIncorporationStatus] = useState("UNVERIFIED");
   const [incorporationDocumentId, setIncorporationDocumentId] = useState("");
   const [uraRegistrationStatus, setUraRegistrationStatus] = useState("UNVERIFIED");
@@ -147,7 +158,10 @@ export default function OtyaWorkspace() {
         if (!current()) return;
         const profile = r.data || null;
         setLegalProfile(profile);
-        setLegalRegisteredName(profile?.registered_name || "");
+        setLegalRegisteredName(profile?.registered_name || "Otya Core Limited");
+        setIncorporatedOn(profile?.incorporated_on || "");
+        setRegistrationReference(profile?.registration_reference || "");
+        setRegisteredOffice(profile?.registered_office || "");
         setLegalForm(profile?.legal_form || "UNKNOWN");
         setIncorporationStatus(profile?.incorporation_status || "UNVERIFIED");
         setIncorporationDocumentId(profile?.incorporation_document_id || "");
@@ -169,13 +183,13 @@ export default function OtyaWorkspace() {
     let cancelled = false;
     (async () => {
       try {
-        const result = await api<{ authenticated: boolean; user?: Session["user"]; memberships?: Membership[];  }>("/api/otyapoint/session");
+        const result = await api<{ authenticated: boolean; user?: Session["user"]; memberships?: Membership[]; ownerBootstrapAllowed?: boolean }>("/api/otyapoint/session");
         if (!result.authenticated || !result.user) {
           window.location.replace("/workspace/sign-in");
           return;
         }
         if (cancelled) return;
-        const nextSession = { user: result.user, memberships: result.memberships || [] };
+        const nextSession = { user: result.user, memberships: result.memberships || [], ownerBootstrapAllowed: result.ownerBootstrapAllowed === true };
         setSession(nextSession);
         const first = nextSession.memberships[0];
         if (first?.company_id) setCompanyId(first.company_id);
@@ -203,6 +217,31 @@ export default function OtyaWorkspace() {
   useEffect(() => {
     if (membership) void loadCompany(companyId, role);
   }, [companyId, membership, role, loadCompany]);
+
+  async function bootstrapCompany(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (ownerSetupBusy || session?.ownerBootstrapAllowed !== true || session.memberships.length !== 0) return;
+    const payload = JSON.stringify({
+      displayName: "Otya Core Limited",
+      legalName: "Otya Core Limited",
+      branchName: firstBranch.trim(),
+      ownerName: ownerName.trim(),
+    });
+    if (!bootstrapAttempt.current || bootstrapAttempt.current.payload !== payload) {
+      bootstrapAttempt.current = { payload, key: "owner-" + crypto.randomUUID() };
+    }
+    setOwnerSetupBusy(true);
+    setError("");
+    try {
+      await api("/api/otyapoint/company/bootstrap", {
+        method: "POST", body: payload,
+        headers: { "idempotency-key": bootstrapAttempt.current.key },
+      });
+      window.location.reload();
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Company setup could not be completed. Refresh to verify its status before retrying.");
+    } finally { setOwnerSetupBusy(false); }
+  }
 
   async function sendInvite(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -353,6 +392,9 @@ export default function OtyaWorkspace() {
             legalForm,
             jurisdictionCode: "UG",
             incorporationStatus,
+            incorporatedOn: incorporatedOn || null,
+            registeredOffice: registeredOffice.trim() || null,
+            registrationReference: registrationReference.trim() || null,
             incorporationDocumentId: incorporationStatus === "REGISTERED" ? incorporationDocumentId.trim() : null,
             uraRegistrationStatus,
             uraDocumentId: uraRegistrationStatus === "REGISTERED" ? uraDocumentId.trim() : null,
@@ -418,21 +460,7 @@ export default function OtyaWorkspace() {
       <section className="opoint-workspace-content" style={content} aria-busy={companyBusy}>
         <div className="opoint-workspace-intro" style={intro}>
           <div><p style={eyebrow}>COMPANY OPERATIONS</p><h1>Good to see you</h1><p style={muted}>Your access is determined by company membership, branch scope and separate work assignments.</p></div>
-          {session.memberships.length > 1 && (
-            <select aria-label="Active company" disabled={companyBusy} value={companyId} onChange={(e) => {
-              companyLoad.current++;
-              setCompanyBusy(true);
-              setBranches([]); setStaff([]); setInvitations([]); setAssignments([]); setStaffAssignments([]);
-              setActivationReadiness(null); setLegalProfile(null);
-              setLegalRegisteredName(""); setLegalForm("UNKNOWN"); setIncorporationStatus("UNVERIFIED"); setIncorporationDocumentId("");
-              setUraRegistrationStatus("UNVERIFIED"); setUraDocumentId(""); setPdpoRegistrationStatus("UNVERIFIED"); setPdpoDocumentId("");
-              setAssignmentStaff(""); setAssignmentBranch(""); setAssignmentReason(""); setAssignmentReasons({});
-              setInviteName(""); setInviteEmail(""); setInviteBranch(""); setReasons({});
-              setError(""); setNotice(""); setCompanyId(e.target.value);
-            }} style={select}>
-              {session.memberships.map((item) => <option key={item.company_id} value={item.company_id}>{item.company_name || item.company_slug || item.company_id}</option>)}
-            </select>
-          )}
+
         </div>
 
         {error && <div role="alert" style={errorBox}>{error}</div>}
@@ -467,10 +495,21 @@ export default function OtyaWorkspace() {
                 <p style={muted}>Your accepted invitation is pending approval. An Owner or Administrator must activate it before you can access company operations.</p>
                 <p style={muted}>Already have another invitation code? <a href="/workspace/invitations/accept" style={link}>Accept your invitation</a></p>
               </>
+            ) : session.ownerBootstrapAllowed === true ? (
+              <>
+                <h2>Set up Otya Core Limited</h2>
+                <p style={muted}>Only the verified company owner can complete this one-time setup. Operational access stays locked until the legal and compliance review is complete.</p>
+                <form onSubmit={bootstrapCompany} style={inviteGrid}>
+                  <label style={field}>Company name<input readOnly value="Otya Core Limited" style={textInput}/></label>
+                  <label style={field}>First branch<input required minLength={2} maxLength={100} value={firstBranch} onChange={e => setFirstBranch(e.target.value)} disabled={ownerSetupBusy} style={textInput}/></label>
+                  <label style={field}>Owner's full name<input required minLength={2} maxLength={120} value={ownerName} onChange={e => setOwnerName(e.target.value)} disabled={ownerSetupBusy} style={textInput}/></label>
+                  <button type="submit" disabled={ownerSetupBusy || ownerName.trim().length < 2 || firstBranch.trim().length < 2} style={primaryButton}>{ownerSetupBusy ? "Setting up…" : "Initialize company"}</button>
+                </form>
+              </>
             ) : (
               <>
                 <h2>Company access required</h2>
-                <p style={muted}>Atlas is for authorized Otya staff. Contact your administrator for an invitation. No additional company setup is required.</p>
+                <p style={muted}>Atlas is for authorized Otya staff. Contact your administrator for an invitation. Only the designated company owner can initialize the installation.</p>
                 {!session.user.emailVerified && <p style={muted}>Verify your Otya Account email before accepting your invitation.</p>}
                 <p style={muted}>Already have an invitation code? <a href="/workspace/invitations/accept" style={link}>Accept your invitation</a></p>
               </>
@@ -509,8 +548,11 @@ export default function OtyaWorkspace() {
                 <h3 style={subheading}>Legal entity and registration review</h3>
                 <div style={inviteGrid}>
                   <label style={field}>Registered legal name
-                    <input required minLength={2} maxLength={160} value={legalRegisteredName} onChange={(e) => setLegalRegisteredName(e.target.value)} style={textInput} placeholder="Registered name" />
+                    <input required minLength={2} maxLength={160} value={legalRegisteredName} readOnly style={textInput} placeholder="Registered name" />
                   </label>
+                  <label style={field}>Incorporation date<input type="date" required={incorporationStatus === "REGISTERED"} value={incorporatedOn} onChange={e => setIncorporatedOn(e.target.value)} style={textInput}/></label>
+                  <label style={field}>Company registration number<input maxLength={80} value={registrationReference} onChange={e => setRegistrationReference(e.target.value)} style={textInput}/></label>
+                  <label style={field}>Registered office<input maxLength={240} value={registeredOffice} onChange={e => setRegisteredOffice(e.target.value)} style={textInput}/></label>
                   <label style={field}>Legal form
                     <select value={legalForm} onChange={(e) => setLegalForm(e.target.value)} style={textInput}>
                       <option value="UNKNOWN">Unresolved</option><option value="COMPANY_LIMITED_BY_SHARES">Company limited by shares</option><option value="COMPANY_LIMITED_BY_GUARANTEE">Company limited by guarantee</option><option value="SOLE_PROPRIETORSHIP">Sole proprietorship</option><option value="PARTNERSHIP">Partnership</option><option value="NGO">NGO</option><option value="OTHER">Other</option>
@@ -554,6 +596,7 @@ export default function OtyaWorkspace() {
             {membership.status === "ACTIVE" && <div className="opoint-browser-views">
               <div id="workspace-catalog" tabIndex={-1}><ProductCatalog key={companyId} companyId={companyId}/></div>
               <div id="workspace-purchases" tabIndex={-1}><PurchaseLookup key={companyId} companyId={companyId} branches={branches} defaultBranch={membership.branch_id}/></div>
+              {["OWNER","ADMIN"].includes(role) && <StockControls key={companyId} companyId={companyId}/>}
               {["OWNER", "ADMIN", "ACCOUNTANT", "AUDITOR"].includes(role) && <div id="workspace-finance" tabIndex={-1}><FinanceControlPanel key={companyId} companyId={companyId} endpoint="/api/otyapoint/browser-views"/></div>}
             </div>}
 
@@ -578,7 +621,7 @@ export default function OtyaWorkspace() {
             </section>}
 
             {canManageStaff && <section id="workspace-duties" tabIndex={-1} style={panel}>
-              <div style={sectionHeader}><div><p style={eyebrow}>DUTY SEPARATION</p><h2>Retail and Mobile Money assignments</h2><p style={muted}>A staff job title alone does not grant access. Assign each work area independently.</p></div><span style={counter}>{staffAssignments.length} assignments</span></div>
+              <div style={sectionHeader}><div><p style={eyebrow}>DUTY SEPARATION</p><h2>Retail and physical SIM duties</h2><p style={muted}>Agency transactions are completed on physical SIMs outside Atlas. Assign retail and accounting duties separately; an assignment never enables provider execution.</p></div><span style={counter}>{staffAssignments.length} assignments</span></div>
               <form onSubmit={createWorkAssignment} style={inviteGrid}>
                 <label style={field}>Active staff member<select required value={assignmentStaff} onChange={(e) => setAssignmentStaff(e.target.value)} style={textInput}><option value="">Select staff</option>{assignableStaff.map((person) => <option key={person.membership_id} value={person.membership_id}>{person.display_name} · {person.role_key}</option>)}</select></label>
                 <label style={field}>Branch<select required value={assignmentBranch} onChange={(e) => setAssignmentBranch(e.target.value)} style={textInput}><option value="">Select branch</option>{branches.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>

@@ -385,6 +385,9 @@ export async function handleGovernanceRoutes(request, env, identity, membership,
     const normalised = normaliseLegalProfile(parsed.value, current);
     if (normalised.error) return json({ error: normalised.error, requestId }, 400, requestId);
     const value = normalised.value;
+    if (env.ENVIRONMENT === "production" && (value.registered_name !== "Otya Core Limited" || value.jurisdiction_code !== "UG")) {
+      return json({ error: "company_identity_mismatch", requestId }, 400, requestId);
+    }
     const columns = Object.keys(value);
     const changedFields = columns.filter(key => !current || current[key] !== value[key]);
     if (changedFields.length === 0) return json({ data: current, unchanged: true, requestId }, 200, requestId);

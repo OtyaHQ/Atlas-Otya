@@ -50,6 +50,8 @@ export function createRetailQuote(items, products, stockByProduct) {
       if (!Number.isSafeInteger(available) || available < 0) return fail("retail_stock_unavailable",503);
       if (available < item.quantity) return fail("insufficient_stock",409);
     }
+    if(product.serial_required===1 && (!Number.isSafeInteger(product.serial_available)||product.serial_available<item.quantity))
+      return fail("insufficient_registered_serial_stock",409);
     lines.push({productId:item.productId,quantity:item.quantity,unitPriceAmount:product.selling_amount,unitCostAmount:0,discountAmount:0});
   }
   const amounts = calculateSaleAmounts(lines,0);
@@ -59,10 +61,32 @@ export function createRetailQuote(items, products, stockByProduct) {
     lines:amounts.value.lines.map(line=>({
       productId:line.productId, name:selection.get(line.productId).name, sku:selection.get(line.productId).sku,
       quantity:line.quantity, unitPriceAmount:line.unitPriceAmount, lineTotalAmount:line.lineTotalAmount,
+      ...(selection.get(line.productId).serial_required===1?{serialSelectionRequired:true}:{}),
     })),
     // No reservation, no collection authorized, no paid status or external URL.
     paymentInitiated:false, stockReserved:false,
   }};
+}
+
+// A status inquiry is not settlement. Independently loaded merchant-account
+// evidence must bind the same order and provider reference to the same tenant,
+// outlet, environment, amount and currency before the posting gate opens.
+// No browser or staff-entered data may be passed as this confirmation.
+export function reconcileRetailCollectionEvidence({inquiry,confirmation,sale,profile}={}) {
+  const unknown={state:"REVIEW_REQUIRED"};
+  if(!inquiry||!confirmation||!sale||!profile||
+    inquiry.state!=="APPROVED_EVIDENCE"||!["MERCHANT_STATEMENT","AUTHENTICATED_PROVIDER_FEED"].includes(confirmation.source)||
+    confirmation.status!=="SUCCEEDED"||confirmation.reversalPending!==false||
+    confirmation.companyId!==sale.company_id||confirmation.branchId!==sale.branch_id||
+    confirmation.environment!==profile.environment||inquiry.environment!==profile.environment||
+    confirmation.merchantCode!==profile.merchantCode||confirmation.currency!=="UGX"||
+    confirmation.reference!==inquiry.reference||confirmation.providerReference!==inquiry.providerReference||
+    confirmation.amountUGX!==inquiry.amountUGX||confirmation.amountUGX!==sale.total_amount||
+    !wholePositive(confirmation.amountUGX)||!REFERENCE.test(confirmation.reference||"")||
+    !REFERENCE.test(confirmation.providerReference||""))return unknown;
+  return {state:"APPROVED_EVIDENCE",merchantCurrencyVerified:true,companyId:confirmation.companyId,branchId:confirmation.branchId,
+    environment:confirmation.environment,merchantCode:confirmation.merchantCode,currency:"UGX",reference:confirmation.reference,
+    providerReference:confirmation.providerReference,amountUGX:confirmation.amountUGX,source:confirmation.source,reversalPending:false};
 }
 
 // Prepare an exact-amount eligibility decision for a future atomic posting
@@ -81,6 +105,8 @@ export function assessFullRetailCollection({sale, intent, profile, evidence} = {
       typeof intent.external_reference !== "string" || !REFERENCE.test(intent.external_reference))
     return {state:"REVIEW_REQUIRED",reason:"SALE_OR_INTENT_MISMATCH"};
   if (evidence.state !== "APPROVED_EVIDENCE" || evidence.merchantCurrencyVerified !== true ||
+      evidence.companyId!==sale.company_id || evidence.branchId!==sale.branch_id ||
+      !["MERCHANT_STATEMENT","AUTHENTICATED_PROVIDER_FEED"].includes(evidence.source) || evidence.reversalPending!==false ||
       evidence.environment !== profile.environment || evidence.merchantCode !== profile.merchantCode ||
       evidence.currency !== "UGX" || evidence.reference !== intent.external_reference ||
       evidence.amountUGX !== sale.total_amount || typeof evidence.providerReference !== "string" ||
@@ -96,7 +122,7 @@ export function assessFullRetailCollection({sale, intent, profile, evidence} = {
 // Preserve the accounting values in private ledger/sale records.
 export function projectCashSaleReceipt(data) {
   if (!data || typeof data !== "object" || Array.isArray(data)) throw new Error("invalid_receipt_projection");
-  const fields = ["id","receiptNumber","status","currency","subtotalAmount","discountAmount","taxAmount","totalAmount","cashSessionId"];
+  const fields = ["id","receiptNumber","status","currency","subtotalAmount","discountAmount","taxAmount","totalAmount","cashSessionId","receiptStatus"];
   return Object.fromEntries(fields.filter(key=>Object.hasOwn(data,key)).map(key=>[key,data[key]]));
 }
 
@@ -104,3 +130,4 @@ const COST_ROLES = new Set(["OWNER","ADMIN","MANAGER","ACCOUNTANT","AUDITOR"]);
 export function projectRetailSaleHistory(row, role) {
   return {...row,cost_amount:COST_ROLES.has(role) ? row.cost_amount : null};
 }
+

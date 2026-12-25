@@ -79,19 +79,18 @@ agency_status="$(curl --silent --show-error --output /tmp/opoint-local-agency.js
   -X POST -H 'Authorization: Bearer otya-local-test-token' \
   -H 'Content-Type: application/json' --data '{}' \
   "$BASE_URL/api/agency-transactions")"
-test "$agency_status" = "501" || {
+test "$agency_status" = "404" || {
   cat /tmp/opoint-local-agency.json
   cat "$LOG_FILE"
-  echo "Provider write path must remain disabled (expected HTTP 501, got $agency_status)." >&2
+  echo "Retired agency write path must not exist (expected HTTP 404, got $agency_status)." >&2
   exit 1
 }
 python3 - <<'PY'
 import json
 from pathlib import Path
 data = json.loads(Path('/tmp/opoint-local-agency.json').read_text())
-assert data.get('error') == 'provider_adapter_required', data
-assert 'No provider call was made' in data.get('detail', ''), data
-print('PASS: agency payment write path remains fail-closed; no provider call is made')
+assert data.get('error') == 'not_found', data
+print('PASS: retired agency write path is absent')
 PY
 
 echo "Local Opoint development verification passed. No remote Cloudflare resources were used."

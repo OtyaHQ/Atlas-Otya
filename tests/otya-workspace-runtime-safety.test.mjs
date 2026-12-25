@@ -14,7 +14,7 @@ const hooks = registerHooks({
     return next(specifier, context);
   },
 });
-const { getOtyaSession, readJsonBody, hasSameOrigin, ACCESS_COOKIE, REFRESH_COOKIE } =
+const { getOtyaSession, proxyOpointRequest, readJsonBody, hasSameOrigin, ACCESS_COOKIE, REFRESH_COOKIE } =
   await import("../lib/server/otya-runtime.ts");
 const { readBrowserView } = await import("../lib/server/browser-views.ts");
 const calls = [];
@@ -101,6 +101,45 @@ test("owner bootstrap eligibility requires an explicit true from Opoint and no a
     assert.equal(result.authenticated, true);
     assert.equal(result.session.ownerBootstrapAllowed, expected);
   }
+});
+
+test("single company membership responses fail closed if the upstream returns multiple companies", async () => {
+  identity = verifiedIdentity();
+  company = { data: { userId: "synthetic", memberships: [{company_id: "one"}, {company_id: "two"}] } };
+  const result = await getOtyaSession(sessionRequest());
+  assert.equal(result.error, "company_response_invalid");
+});
+
+test("owner setup proxy requires same origin and explicit upstream authorization before forwarding writes", async () => {
+  identity = verifiedIdentity();
+  const body = JSON.stringify({ displayName: "Otya Core Limited", legalName: "Otya Core Limited" });
+  const request = origin => new Request("https://opoint.invalid/api/otyapoint/company/bootstrap", {
+    method: "POST",
+    headers: { cookie: ACCESS_COOKIE + "=synthetic", origin, "content-type": "application/json", "idempotency-key": "owner-test-123" },
+    body,
+  });
+  const options = { requireSameOrigin: true, requireOwnerBootstrap: true, maxBodyBytes: 4096 };
+  company = { data: { userId: "synthetic", memberships: [], ownerBootstrapAllowed: true } };
+  browserRequests.length = 0;
+  assert.equal((await proxyOpointRequest(request("https://untrusted.invalid"), "/v1/companies", options)).status, 403);
+  assert.equal(browserRequests.length, 0);
+  for (const flag of [false, undefined, "true"]) {
+    company = { data: { userId: "synthetic", memberships: [], ownerBootstrapAllowed: flag } };
+    assert.equal((await proxyOpointRequest(request("https://opoint.invalid"), "/v1/companies", options)).status, 403);
+    assert.equal(browserRequests.length, 0);
+  }
+  company = { data: { userId: "synthetic", memberships: [{company_id: "one", role_key: "OWNER"}], ownerBootstrapAllowed: true } };
+  assert.equal((await proxyOpointRequest(request("https://opoint.invalid"), "/v1/companies", options)).status, 403);
+  assert.equal(browserRequests.length, 0);
+  company = { data: { userId: "synthetic", memberships: [], ownerBootstrapAllowed: true } };
+  browserResponse = () => Response.json({ data: { company: { id: "one" } } }, { status: 201 });
+  const response = await proxyOpointRequest(request("https://opoint.invalid"), "/v1/companies", options);
+  assert.equal(response.status, 201);
+  assert.equal(browserRequests.length, 1);
+  assert.equal(new URL(browserRequests[0].url).pathname, "/v1/companies");
+  assert.equal(browserRequests[0].headers.get("idempotency-key"), "owner-test-123");
+  assert.equal(await browserRequests[0].text(), body);
+  browserResponse = () => Response.json({ data: [] });
 });
 
 function viewRequest(query, init = {}) {
@@ -211,7 +250,7 @@ test("purchase lookup and recent receipts route only to authorized scoped reads 
   browserResponse=()=>Response.json({data:{...record,customer_phone:"private",cost_amount:1500,items:[{...record.items[0],unit_cost:750}]}});
   const result=await readBrowserView(viewRequest(query));
   assert.equal(result.status,200);
-  assert.deepEqual(await result.json(),{data:record});
+  assert.deepEqual(await result.json(),{data:{...record,cashReceiptPrintable:false,receiptDetails:null,handoverRecordedAt:null,pickupStatus:"REVIEW",pickupItems:[],lastPickupAt:null,pickupAllowed:false,returnItems:[],returnAllowed:false}});
   assert.match(result.headers.get("cache-control"),/no-store/);
   const target=new URL(browserRequests.at(-1).url);
   assert.equal(target.pathname,"/v1/retail/purchase-lookup");
