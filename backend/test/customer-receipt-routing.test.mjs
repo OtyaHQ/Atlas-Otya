@@ -51,3 +51,36 @@ test('customer history rejects a mismatched or oversized identity proof before a
   assert.equal((await handleCustomerReceiptHistory(req,env,identity)).status,503);
   assert.equal((await handleCustomerReceiptHistory(req,{...env,CLIENT_RECEIPT_HISTORY_ENABLED:'false'},identity)).status,503);
 });
+
+test('receipt pagination uses owned SQLite anchors and never exposes another account or fabricated payment state', async()=>{
+  const {openRehearsalDatabase}=await import('../portable/sqlite-d1.mjs');
+  const db=openRehearsalDatabase();
+  try {
+    db.sqlite.exec(`CREATE TABLE companies(id TEXT PRIMARY KEY,status TEXT);
+      INSERT INTO companies VALUES ('company','ACTIVE');
+      CREATE TABLE customer_receipt_owners(company_id TEXT,receipt_id TEXT,identity_subject TEXT);
+      CREATE TABLE issued_receipts(id TEXT PRIMARY KEY,company_id TEXT,receipt_number TEXT,receipt_kind TEXT,source_type TEXT,total_amount INTEGER,currency TEXT,issued_at TEXT,issue_status TEXT);`);
+    const add=db.sqlite.prepare("INSERT INTO issued_receipts VALUES (?,'company',?,'RETAIL_SALE','SALE',15000,'UGX',?,?)");
+    const own=db.sqlite.prepare("INSERT INTO customer_receipt_owners VALUES ('company',?,?)");
+    for(let i=0;i<101;i++){const id='receipt-'+String(i).padStart(3,'0');add.run(id,'REF-'+i,'2026-12-27T00:00:00Z',i===100?'VOIDED':'ISSUED');own.run(id,'synthetic-owner');}
+    add.run('receipt-other','OTHER','2026-12-28T00:00:00Z','ISSUED');own.run('receipt-other','synthetic-other');
+    const identity={userId:'synthetic-owner',emailVerified:true};
+    const env={CLIENT_RECEIPT_HISTORY_ENABLED:'true',DB:db.DB,OID:{fetch:async()=>Response.json({ok:true,user_id:identity.userId,ready:true,email_verified:true,phone_verified:true})}};
+    const get=after=>handleCustomerReceiptHistory(new Request('https://atlas.invalid/v1/client/receipts'+(after?'?after='+after:''),{headers:{authorization:'Bearer synthetic-owner'}}),env,identity);
+    const first=await (await get()).json();
+    assert.equal(first.receipts.length,100);
+    assert.equal(first.receipts[0].receiptNumber,'REF-100');
+    assert.equal(first.receipts[0].receiptStatus,'VOIDED');
+    assert.equal(first.receipts[0].totalAmount,15000);
+    assert.equal(Object.hasOwn(first.receipts[0],'statusAtCapture'),false);
+    assert.equal(Object.hasOwn(first.receipts[0],'identity_subject'),false);
+    assert.equal(first.nextCursor,'receipt-001');
+    const second=await (await get(first.nextCursor)).json();
+    assert.equal(second.receipts.length,1);
+    assert.equal(second.receipts[0].receiptNumber,'REF-0');
+    assert.equal(second.nextCursor,null);
+    assert.equal((await get('receipt-other')).status,400);
+    assert.equal((await get('receipt-missing')).status,400);
+    assert.equal((await get('receipt-001&after=receipt-099')).status,400);
+  } finally { db.sqlite.close(); }
+});

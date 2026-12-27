@@ -56,3 +56,10 @@ secret_name = "OPOINT_PHONE_SERVICE_TOKEN"
 
 [triggers]
 crons = ["*/5 * * * *"]
+
+
+# Must match OID's production-only Atlas receipt lookup capability.
+[[secrets_store_secrets]]
+binding = "CLIENT_RECEIPT_SERVICE_TOKEN"
+store_id = "a1df6b906c6e4c1da6e7687330ea0f9c"
+secret_name = "OTYA_CLIENT_RECEIPT_SERVICE_TOKEN"

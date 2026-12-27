@@ -151,9 +151,9 @@ test("real backend boots all canonical migrations, enforces authentication, and 
     const owned = await call('/v1/client/receipts',{token:'synthetic-receipt-account'});
     assert.equal(owned.status,200,await owned.clone().text());
     assert.match(owned.headers.get('cache-control'),/no-store/);
-    assert.deepEqual((await owned.json()).data.map(r=>r.receiptNumber),[postedSale.receiptNumber]);
-    assert.deepEqual((await (await call('/v1/client/receipts',{token:'synthetic-other'})).json()).data,[]);
-    assert.deepEqual((await (await call('/v1/client/receipts',{token:'synthetic-owner'})).json()).data,[]);
+    assert.deepEqual((await owned.json()).receipts.map(r=>r.receiptNumber),[postedSale.receiptNumber]);
+    assert.deepEqual((await (await call('/v1/client/receipts',{token:'synthetic-other'})).json()).receipts,[]);
+    assert.deepEqual((await (await call('/v1/client/receipts',{token:'synthetic-owner'})).json()).receipts,[]);
     assert.equal((await call('/v1/client/receipts?identity_subject=synthetic-receipt-account',{token:'synthetic-other'})).status,400);
     assert.equal((await call('/v1/client/receipts',{token:null})).status,401);
     const routingState=await db.DB.prepare("SELECT request_fingerprint,response_body_json FROM idempotency_records WHERE operation_scope='RETAIL_CASH_SALE'").first();
@@ -552,3 +552,4 @@ test("clean production-shaped installation accepts only Otya Core Limited and ke
     assert.equal(db.sqlite.prepare("SELECT status FROM companies").get().status, "SETUP");
   } finally { db.close(); }
 });
+
