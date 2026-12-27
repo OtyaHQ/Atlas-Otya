@@ -10,16 +10,16 @@ Keep these identities separate in all services and records:
 |---|---|---|
 | Current individual merchant/legal account holder | **Peter Katabira** | Use the verified full legal name for current individual KYC, account ownership, tax, bank, contractual or regulated fields that ask for the account holder or proprietor. |
 | Public umbrella brand | **Otya** | Website, ecosystem, public communications and product family. |
-| Shop and agency product / storefront brand | **OtyaPoint** | Retail, phones/accessories, electronics, mobile-money agency, bills and airtime service experience. Use as an individual profile's trade/display name only when the provider explicitly supports and approves that field. |
+| Shop and agency product / storefront brand | **Otya** | Retail, phones/accessories, electronics, mobile-money agency, bills and airtime service experience. Atlas is the internal staff workspace, not a storefront trade name. Use as an individual profile's trade/display name only when the provider explicitly supports and approves that field. |
 | Intended parent company | **Otya Holdings Limited** | Future corporate identity only after URSB incorporation and provider acceptance. Do not enter it as an already registered merchant, settlement beneficiary, company taxpayer or legal controller while registration remains in progress. |
-| Product brands | **Otya Media**, **OtyaHub**, **Otya End**, **Otya OS**, **Next** | Product names; none is the legal merchant or account owner. |
+| Product brands | **Otya**, **Atlas**, **OID**, **OEnd**, **O**, **OHub**, **OBackup** | Product names; none is the legal merchant or account owner. |
 
-Do not substitute a brand for a legal name, and do not add “Limited” to the current individual merchant record. Where a provider offers separate Legal/Registered Business Name and Store/Trading Name fields, enter each according to the field label and provider instructions; obtain provider approval before publishing OtyaPoint as a trade name.
+Do not substitute a brand for a legal name, and do not add “Limited” to the current individual merchant record. Where a provider offers separate Legal/Registered Business Name and Store/Trading Name fields, enter each according to the field label and provider instructions; obtain provider approval before publishing Otya as a trade name.
 
 ## 2. Current operating position
 
 - Merchant/provider profiles currently remain in the individual account holder's legal name: **Peter Katabira**.
-- OtyaPoint is the intended public shop and agency brand.
+- Otya is the intended public shop and agency brand.
 - Otya Holdings Limited is still in the URSB registration process.
 - The Quickteller Business integration currently uses sandbox credentials for a non-transactional owner-only OAuth diagnostic. A successful sandbox token check would not constitute live merchant verification, Uganda product eligibility or settlement approval.
 - Real-money payment execution, payout, refund automation and provider writes remain disabled in this product release.
@@ -28,7 +28,7 @@ Do not substitute a brand for a legal name, and do not add “Limited” to the 
 ## 3. Before incorporation is complete
 
 1. Continue using Peter Katabira where a provider, bank, tax authority or contract asks for the current verified individual holder.
-2. Use OtyaPoint only in a provider-approved display/trading-name field. If the portal has no such field or approval is unclear, leave the field unchanged and ask the provider.
+2. Use Otya only in a provider-approved display/trading-name field. If the portal has no such field or approval is unclear, leave the field unchanged and ask the provider.
 3. Keep bank and settlement details aligned with the currently verified individual merchant profile. Never route company revenue to a different beneficiary without provider and bank approval.
 4. Do not create fictitious company identifiers, company TINs, registration dates, certificates, directors or settlement details.
 5. Maintain a dated inventory of each provider's merchant ID, legal account type, displayed name, settlement beneficiary, currency, permitted products, live/test status, limits, fees, credentials and support case. Store secrets only in the approved secret manager, never in this document or GitHub.
@@ -64,7 +64,7 @@ Before changing the current profile, request written confirmation from Interswit
 1. Whether an individual account can be converted to a Registered Business profile or whether a separate company business profile must be created.
 2. Whether Otya Holdings Limited can be onboarded for the intended Uganda product and whether UGX settlement is supported for the specific service.
 3. Which exact company KYC documents, beneficial-owner details, authorised signatories, company TIN and bank confirmation are required.
-4. Whether OtyaPoint can be recorded as the storefront/trading display name, and what proof of trading-name registration or approval is needed.
+4. Whether Otya can be recorded as the storefront/trading display name, and what proof of trading-name registration or approval is needed.
 5. Which payment products, agency/collections use cases, settlement timelines, fees, limits, chargeback/refund rules and compliance conditions apply in Uganda.
 6. Whether the existing individual profile's merchant code, Pay Item ID, Client ID, transaction history, reports, settlement instructions, limits or API credentials can be retained. Assume **no transfer** until the provider confirms it in writing.
 7. Whether both individual and company business profiles may remain under the same login during migration, and how transactions or unresolved disputes are attributed during the transition.
@@ -80,7 +80,7 @@ The published KYC overview includes BVN language and individual-account settleme
 
 Only after incorporation, company TIN, bank details and written provider approval:
 
-1. Create or convert the **Registered Business** merchant profile using the exact company name from the Certificate of Incorporation. Use OtyaPoint as a trade/display name only in the permitted field.
+1. Create or convert the **Registered Business** merchant profile using the exact company name from the Certificate of Incorporation. Use Otya as a trade/display name only in the permitted field.
 2. Add Peter Katabira as an authorised primary contact or administrator only if the company formally authorises him and the provider accepts that role. Keep director and beneficial-owner details exact.
 3. Set the approved company-owned settlement beneficiary and validate account name, currency, bank, settlement timing and test settlement evidence with the provider.
 4. Obtain new company merchant identifiers and credentials where issued. Do not assume personal merchant credentials carry over.
@@ -89,12 +89,12 @@ Only after incorporation, company TIN, bank details and written provider approva
 7. Record the provider approval reference, effective date, legal entity name, settlement account verification and exact cutover/rollback window in the restricted company record.
 8. Preserve individual-account statements, transaction evidence, refunds, disputes and tax records as legally required. Do not merge the histories as though a company was the original merchant.
 
-## 7. OtyaPoint product and data model rules
+## 7. Otya product and data model rules
 
 - Keep company_id as an internal stable tenant identifier. The existing omnipoint-default value is a legacy data key and must not be changed by a display-name edit.
 - Do not rename D1 tables, indexes, migration identifiers, Worker names, routes, API properties, merchant credential bindings or stored records merely to make the UI look branded.
-- Customer receipts and screens may display OtyaPoint and the provider-approved storefront/trading name, while required receipts, tax invoices and regulatory records must show the actual merchant/taxpayer identity and required TIN/details for the transaction.
-- Do not claim that OtyaPoint is a registered company. Do not claim Otya Holdings Limited is incorporated until URSB has issued the certificate.
+- Customer receipts and screens may display Otya and the provider-approved storefront/trading name, while required receipts, tax invoices and regulatory records must show the actual merchant/taxpayer identity and required TIN/details for the transaction.
+- Do not claim that Otya is a registered company. Do not claim Otya Holdings Limited is incorporated until URSB has issued the certificate.
 - Any post-incorporation controller/merchant change must be reflected in Privacy, Terms, customer receipts, support notices, vendor agreements and data-processing records before the change takes effect.
 
 ## 8. Release gate
@@ -112,4 +112,4 @@ A company merchant transition is complete only when all applicable items below h
 - [ ] Privacy, Terms, receipt/invoice and data-retention language updated.
 - [ ] Owner approves an exact controlled cutover and rollback plan.
 
-Until then, keep the merchant legal identity as Peter Katabira and keep OtyaPoint as the product/storefront brand only where provider policy permits it.
+Until then, keep the merchant legal identity as Peter Katabira and keep Otya as the product/storefront brand only where provider policy permits it.
