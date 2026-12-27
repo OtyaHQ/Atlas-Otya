@@ -8,7 +8,7 @@ Atlas is a private workspace within the single Otya brand. Otya Holdings Limited
 
 ## Brand identity
 
-See [Otya brand usage](docs/BRANDING.md) for the approved shared master artwork, palette and naming rules.
+See [Otya brand usage](docs/BRANDING.md) for the approved shared master artwork, palette and naming rules. The [ecosystem naming standard](https://github.com/OtyaHQ/OEnd/blob/main/docs/architecture/ECOSYSTEM_NAMING_STANDARD.md) distinguishes Atlas from technical OPoint/OWeb identifiers.
 
 ## Company-only deployment
 
@@ -62,11 +62,11 @@ Legacy media accounts retain existing identity and recovery rights but do not gr
 | Private documents and receipts | Atlas Cloudflare R2 |
 | Background event delivery | Cloudflare Queues |
 | Authenticated live sessions | Cloudflare Durable Objects / WebSockets |
-| Push delivery and mobile integrity | Atlas's dedicated Firebase project |
+| Customer push delivery | Otya Client only; dedicated Otya project and server-side delivery adapter, not the historical OPoint Firebase project |
 | Transactional email | Resend through Otya ID / approved Atlas services |
 | Source control and release gates | OtyaHQ GitHub organization |
 
-Firebase is a supporting mobile platform, not the financial ledger. Firestore and Firebase Storage are not required for the initial Atlas financial backend.
+Firebase is approved for optional Otya Client push, not Atlas identity or business data. The old OPoint Android registration is historical; do not provision new staff-client Firebase secrets or repurpose its project. See [Otya Client Firebase setup](https://github.com/OtyaHQ/OEnd/blob/main/docs/operations/OTYA_CLIENT_FIREBASE_SETUP.md).
 
 ## Identity and security
 

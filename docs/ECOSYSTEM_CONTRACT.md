@@ -1,5 +1,5 @@
 # Otya ecosystem integration contract — Atlas
-Updated 27 December 2026. This is the current product boundary, not evidence that all integrations are deployed. Historical product names and service maps are superseded.
+Updated 27 December 2026. This is the current product boundary, not evidence that all integrations are deployed. Historical product names and service maps are superseded. See the [current ecosystem naming standard](https://github.com/OtyaHQ/OEnd/blob/main/docs/architecture/ECOSYSTEM_NAMING_STANDARD.md).
 
 ## System map
 - **Otya** — public customer application for account, own purchase receipts and notices. The corporate website is informational, not a shopping or staff portal.

@@ -1,6 +1,6 @@
 # Atlas Firebase registration — retained compatibility
 
-Atlas Web is the current private staff workspace. The historical Android registration was inspected on 21 December 2026; retaining it does not constitute a production Android release or push acceptance.
+Atlas Web is the current private staff workspace and does not require a new Firebase credential. The historical Android registration was inspected on 21 December 2026; retaining it does not constitute a production Android release or push acceptance.
 
 | Field | Existing identifier |
 |---|---|
