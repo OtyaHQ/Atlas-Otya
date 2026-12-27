@@ -341,3 +341,51 @@ test("staging identity binding matches the Opoint Worker's OID binding contract"
   assert.match(staging, /PROVIDER_EXECUTION_ENABLED\s*=\s*"false"/);
   assert.match(staging, /AI_ENABLED\s*=\s*"false"/);
 });
+
+test("ambiguous company or branch scope selectors are rejected before database access", async () => {
+  const cases = [
+    ["?companyId=other-company", {"x-company-id":"company-otya"}],
+    ["?companyId=company-otya&companyId=other", {}],
+    ["?branchId=branch-main&branchId=branch-other", {"x-company-id":"company-otya"}],
+    ["?branchId=branch-other", {"x-company-id":"company-otya","x-branch-id":"branch-main"}],
+    ["", {"x-company-id":"x".repeat(81)}],
+    ["?branchId=branch%20main", {"x-company-id":"company-otya"}],
+  ];
+  for (const [query,headers] of cases) {
+    const {env,calls}=makeEnv();
+    const response=await worker.fetch(new Request("https://opoint.test/v1/products"+query,
+      {headers:{authorization:"Bearer synthetic-access-token",...headers}}),env);
+    assert.equal(response.status,400,query);
+    assert.equal(calls.queries.length,0);
+  }
+});
+
+test("matching company and branch scope selectors still work", async () => {
+  const {env}=makeEnv();
+  const response=await worker.fetch(new Request("https://opoint.test/v1/products?companyId=company-otya&branchId=branch-main",
+    {headers:{authorization:"Bearer synthetic-access-token","x-company-id":"company-otya","x-branch-id":"branch-main"}}),env);
+  assert.equal(response.status,200);
+});
+
+test("ambiguous bearer headers are rejected before identity verification", async () => {
+  for (const authorization of ["Bearer","Bearer first, Bearer second","Bearer first second"]) {
+    const {env,calls}=makeEnv();
+    const response=await worker.fetch(new Request("https://opoint.test/v1/products",{headers:{authorization}}),env);
+    assert.equal(response.status,401);
+    assert.equal(calls.identity.length,0);
+    assert.equal(calls.queries.length,0);
+  }
+});
+
+test("oversized or invalid identity response cannot access company records", async () => {
+  for(const [identityResponse,status] of [
+    [{ok:true,user_id:"user-otya-a",extra:"x".repeat(20000)},503],
+    [{ok:true,user_id:"x".repeat(257)},401],
+    [{ok:true,user_id:"user-otya-a "},401],
+  ]){
+    const {env,calls}=makeEnv({identityResponse});
+    const response=await worker.fetch(productRequest(),env);
+    assert.equal(response.status,status);
+    assert.equal(calls.queries.length,0);
+  }
+});

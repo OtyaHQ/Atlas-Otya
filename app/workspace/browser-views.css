@@ -29,3 +29,57 @@
 .opoint-workspace-jump a:hover { border-color: var(--workspace-accent); }
 .opoint-workspace-jump a:focus-visible, .opoint-workspace-content [id^="workspace-"]:focus-visible { outline: 2px solid var(--workspace-accent); outline-offset: 3px; }
 .opoint-workspace-content [id^="workspace-"] { scroll-margin-top: 24px; min-width: 0; }
+
+
+/* Unified Otya purchase workspace and compact, customer-safe print copy. */
+.atlas-purchase-search { display:flex; flex-wrap:wrap; gap:12px; align-items:flex-end; margin-bottom:20px; }
+.atlas-purchase-search .field { flex:1 1 190px; }
+.atlas-purchase-search input,.atlas-purchase-search select { min-height:44px; padding:10px; color:var(--workspace-text); background:var(--workspace-soft); border:1px solid var(--workspace-control-border); border-radius:8px; min-width:0; }
+.opoint-browser-views .atlas-primary { background:#0758cf; color:#fff; border-color:#0758cf; min-height:44px; font-weight:650; }
+.atlas-purchase-detail { display:grid; grid-template-columns:minmax(0, 1.6fr) minmax(0, 1fr); gap:18px; }
+.atlas-transaction,.atlas-receipt-panel { border:1px solid var(--workspace-border); border-radius:13px; padding:16px; min-width:0; }
+.atlas-transaction-heading { display:flex; flex-wrap:wrap; justify-content:space-between; gap:16px; }
+.atlas-transaction-heading h3,.atlas-receipt-panel h3 { margin:0 0 12px; overflow-wrap:anywhere; }
+.atlas-transaction-heading p { margin:0 0 5px; }
+.atlas-transaction-total { font-size:24px; overflow-wrap:anywhere; }
+.atlas-purchase-statuses { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,145px),1fr)); gap:8px; margin:16px 0; }
+.atlas-purchase-statuses div { padding:10px; border:1px solid var(--workspace-border); border-radius:8px; display:grid; gap:4px; overflow-wrap:anywhere; }
+.atlas-purchase-statuses span { color:var(--workspace-muted); font-size:12px; }
+.atlas-purchase-statuses strong { font-size:13px; }
+.atlas-receipt { color:#17253c; background:#fff; border:1px solid #d9e2ee; border-radius:8px; padding:16px; font:13px/1.45 system-ui,sans-serif; overflow-wrap:anywhere; }
+.atlas-receipt header { display:grid; text-align:center; gap:3px; }
+.atlas-receipt header strong { font-size:23px; color:#08265c; }
+.atlas-receipt h4 { margin:10px 0; font-size:16px; text-align:center; }
+.atlas-receipt p,.opoint-browser-views .atlas-receipt p { color:#17253c; margin:7px 0; font-size:12px; }
+.atlas-receipt-rule { border-bottom:1px dashed #9baaba; margin:13px 0; }
+.atlas-receipt-line,.atlas-receipt dl>div { display:flex; justify-content:space-between; align-items:start; gap:8px; margin:7px 0; }
+.atlas-receipt-line>div { display:grid; flex:1; min-width:0; }
+.atlas-receipt-line>div span { color:#516074; font-size:11px; }
+.atlas-receipt-line>strong,.atlas-receipt dd { text-align:right; margin:0; flex-shrink:0; }
+.atlas-receipt-total { border-top:1px solid #9baaba; padding-top:9px; font-size:15px; font-weight:700; }
+.atlas-receipt-note { text-align:center; }
+.atlas-receipt-actions { display:flex; flex-wrap:wrap; gap:8px; margin-top:12px; }
+.atlas-print-receipt { display:none; }
+@media (max-width:850px) { .atlas-purchase-detail { grid-template-columns:1fr; } }
+@media print {
+  body:has(>.atlas-print-receipt)>:not(.atlas-print-receipt) { display:none !important; }
+  body:has(>.atlas-print-receipt) { margin:0 !important; background:white !important; color:black !important; }
+  body>.atlas-print-receipt { display:block !important; width:100%; max-width:72mm; margin:0 auto; }
+  .atlas-print-receipt .atlas-receipt { padding:2mm; border:0; border-radius:0; color:#000; background:#fff; font-size:11px; }
+  .atlas-print-receipt .atlas-receipt header strong { color:#000; }
+  .atlas-print-receipt .atlas-receipt-line { break-inside:avoid; }
+}
+
+/* The visual mark is not authentication or a substitute for fiscal verification. */
+.atlas-receipt { position:relative; isolation:isolate; overflow:hidden; }
+.atlas-receipt-watermark { position:absolute; inset:0; display:grid; place-items:center;
+  pointer-events:none; font-size:clamp(35px,8vw,68px); font-weight:800; letter-spacing:.1em;
+  color:#08265c; opacity:.065; transform:rotate(-28deg); z-index:-1; }
+@media print {
+ .atlas-print-receipt .atlas-receipt-watermark { color:#000; font-size:42px; opacity:.09; print-color-adjust:exact; -webkit-print-color-adjust:exact; }
+}
+
+.atlas-pickup-form { display:grid; gap:12px; padding:16px; border:1px solid var(--border,#dbe3ee); border-radius:12px; margin-block:16px; }
+.atlas-pickup-form h4,.atlas-pickup-form p { margin:0; }
+.atlas-pickup-form .field label { display:grid; gap:6px; }
+.atlas-pickup-form small { overflow-wrap:anywhere; }

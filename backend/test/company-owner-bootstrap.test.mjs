@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import worker from "../src/index.mjs";
 import { createHash } from "node:crypto";
 
-function makeRequest() {
+function makeRequest(overrides = {}) {
   return new Request("https://opoint.internal/v1/companies", {
     method: "POST",
     headers: {
@@ -16,6 +16,7 @@ function makeRequest() {
       legalName: "Otya Ecosystem",
       branchName: "Main branch",
       ownerName: "Founder",
+      ...overrides,
     }),
   });
 }
@@ -137,4 +138,24 @@ test("only the approved owner of an unprovisioned installation sees bootstrap el
     assert.equal(result.status, 200);
     assert.equal((await result.json()).data.ownerBootstrapAllowed, expected);
   }
+});
+
+test("production first-owner setup binds to Otya Core Limited only", async () => {
+  for (const data of [
+    { displayName: "Another company", legalName: "Another company" },
+    { displayName: "Otya Core Limited", legalName: "Another company" },
+    { displayName: "Otya Core Limited", legalName: "Otya Core Limited " },
+  ]) {
+    const fixture = makeEnv("founder", "founder", { rejectDatabaseAccess: true });
+    fixture.env.ENVIRONMENT = "production";
+    const response = await worker.fetch(makeRequest(data), fixture.env);
+    assert.equal(response.status, 400);
+    assert.equal((await response.json()).error, "company_identity_mismatch");
+    assert.equal(fixture.wasDatabaseTouched(), false);
+  }
+  const fixture = makeEnv("founder", "founder");
+  fixture.env.ENVIRONMENT = "production";
+  const response = await worker.fetch(makeRequest({ displayName: "Otya Core Limited", legalName: "Otya Core Limited" }), fixture.env);
+  assert.equal(response.status, 201);
+  assert.equal((await response.json()).data.company.legalName, "Otya Core Limited");
 });

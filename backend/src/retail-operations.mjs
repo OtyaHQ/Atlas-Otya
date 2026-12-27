@@ -1,3 +1,6 @@
+import { PURCHASE_LOOKUP_SQL, normalizePurchaseReference, projectPurchaseLookup } from "./purchase-lookup.mjs";
+import { receiptIdentity } from "./receipt-identity.mjs";
+import { normalizeReceiptPhone, prepareReceiptRouting, resolveReceiptRecipient, receiptOwnerStatement } from "./customer-receipt-automatic.mjs";
 import { calculateSaleAmounts } from "./sales.mjs";
 import { normalizeRetailQuoteRequest, createRetailQuote, projectCashSaleReceipt } from "./retail-collection.mjs";
 import { validateJournalLines } from "./ledger.mjs";
@@ -5,6 +8,7 @@ import { canPerformWorkAreaWrite } from "./work-assignments.mjs";
 import { readJsonObject as readJson } from "./http-input.mjs";
 
 const MAX_UGX = 1_000_000_000_000;
+const exactId = value => typeof value === "string" && /^[A-Za-z0-9._:-]{1,80}$/.test(value) ? value : null;
 const clean = (value, max = 160) => typeof value === "string"
   ? value.replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, max)
   : "";
@@ -29,7 +33,7 @@ async function sha256(value) {
 }
 
 function idempotencyKey(request) {
-  const key = clean(request.headers.get("idempotency-key"), 80);
+  const key = request.headers.get("idempotency-key") || "";
   return /^[A-Za-z0-9._:-]{8,80}$/.test(key) ? key : "";
 }
 
@@ -80,11 +84,17 @@ function retailPermission(area, privileged, allowedDutyRoles = ["OPERATOR", "SUP
   return privileged || canPerformWorkAreaWrite(area.assignment, allowedDutyRoles);
 }
 
+export function normalizeSerial(value) {
+  if (typeof value!=="string") return null;
+  const normalized=value.trim().toUpperCase();
+  return /^[A-Z0-9][A-Z0-9._:-]{2,63}$/.test(normalized) ? normalized : null;
+}
+
 export function validateRetailSaleRequest(body) {
   if (clean(body?.paymentMethod, 24).toUpperCase() !== "CASH") {
     return { error: "payment_method_not_enabled", status: 422 };
   }
-  const cashSessionId = clean(body?.cashSessionId, 80);
+  const cashSessionId = exactId(body?.cashSessionId);
   if (!cashSessionId) return { error: "cash_session_required", status: 400 };
   if (!Array.isArray(body?.items) || body.items.length < 1 || body.items.length > 40) {
     return { error: "sale_requires_1_to_40_lines", status: 400 };
@@ -92,16 +102,37 @@ export function validateRetailSaleRequest(body) {
   const seen = new Set();
   const items = [];
   for (const line of body.items) {
-    const productId = clean(line?.productId, 80);
+    const productId = exactId(line?.productId);
     const quantity = line?.quantity;
     if (!productId || !Number.isSafeInteger(quantity) || quantity < 1 || quantity > 10_000 || seen.has(productId)) {
       return { error: "invalid_sale_items", status: 400 };
     }
     seen.add(productId);
-    items.push({ productId, quantity });
+    let serials;
+    if(line.serials!==undefined) {
+      if(!Array.isArray(line.serials) || line.serials.length!==quantity || line.serials.length>40) return {error:"invalid_sale_serials",status:400};
+      serials=line.serials.map(normalizeSerial);
+      if(serials.some(x=>!x) || new Set(serials).size!==serials.length) return {error:"invalid_sale_serials",status:400};
+      serials.sort();
+    }
+    items.push({ productId, quantity, ...(serials ? {serials} : {}) });
   }
-  const customerId = clean(body?.customerId, 80) || null;
-  return { value: { cashSessionId, items, customerId } };
+  const allSerials=items.flatMap(item=>item.serials||[]);
+  if(allSerials.length>40 || new Set(allSerials).size!==allSerials.length) return {error:"invalid_sale_serials",status:400};
+  const customerId = body?.customerId == null || body.customerId === "" ? null : exactId(body.customerId);
+  if (body?.customerId != null && body.customerId !== "" && !customerId)
+    return { error: "invalid_customer_reference", status: 400 };
+  if (['customerSubject','identitySubject','recipientSubject'].some(key => Object.hasOwn(body,key)))
+    return { error: 'customer_identity_must_be_resolved', status: 400 };
+  const hasPhone = body?.customerPhone != null && body.customerPhone !== "";
+  const customerPhone = hasPhone ? normalizeReceiptPhone(body.customerPhone) : null;
+  if ((hasPhone && (!customerPhone || body.customerReceiptRequested !== true)) ||
+      (!hasPhone && body.customerReceiptRequested === true))
+    return { error: 'verified_customer_receipt_request_required', status: 400 };
+  const tenderedAmount = body?.tenderedAmount;
+  if (tenderedAmount !== undefined && (!Number.isSafeInteger(tenderedAmount) || tenderedAmount <= 0 || tenderedAmount > MAX_UGX))
+    return {error:"invalid_cash_tender",status:400};
+  return { value: { cashSessionId, items, customerId, ...(customerPhone ? {customerPhone} : {}), ...(tenderedAmount === undefined ? {} : {tenderedAmount}) } };
 }
 
 export function calculateCashDifference(expected, counted) {
@@ -442,7 +473,7 @@ async function recordOpeningStock(request, env, identity, membership, context) {
     return json({ error: "positive_inventory_cost_required", requestId: context.requestId }, 400, context.requestId);
   }
   const location = await env.DB.prepare(
-    "SELECT id FROM inventory_locations WHERE company_id=?1 AND branch_id=?2 AND code='MAIN' AND status='ACTIVE' LIMIT 1"
+    "SELECT l.id FROM inventory_locations l JOIN branches b ON b.company_id=l.company_id AND b.id=l.branch_id WHERE l.company_id=?1 AND l.branch_id=?2 AND l.code IN ('MAIN','BR-'||b.branch_code||'-MAIN') AND l.status='ACTIVE' AND b.status='ACTIVE' ORDER BY CASE WHEN l.code='MAIN' THEN 0 ELSE 1 END LIMIT 1"
   ).bind(context.companyId, context.scopedBranchId).first();
   if (!location) return json({ error: "active_inventory_location_required", requestId: context.requestId }, 409, context.requestId);
   const history = await env.DB.prepare(
@@ -527,33 +558,39 @@ async function createCashSale(request, env, identity, membership, context) {
     customerId: normalized.value.customerId,
     branchId: context.scopedBranchId,
     paymentMethod: "CASH",
+    ...(normalized.value.tenderedAmount === undefined ? {} : {tenderedAmount:normalized.value.tenderedAmount}),
   };
-  const fingerprint = await sha256(JSON.stringify(saleInput));
-  const replay = await replayOrConflict(env.DB, context.companyId, "RETAIL_CASH_SALE", key, fingerprint, context.requestId);
-  if (replay.response) return replay.response;
+  const routing = await prepareReceiptRouting(env, normalized.value.customerPhone);
+  const fingerprint = await sha256(JSON.stringify({...saleInput, ...(routing.fingerprint ? {receiptRouting:routing.fingerprint} : {})}));
 
   const session = await env.DB.prepare(
     "SELECT cs.id,cs.branch_id,cs.opened_by,cs.expected_closing_amount,cs.status,ca.id AS cash_account_id,ca.ledger_account_id,ca.work_area,ca.account_type FROM cash_sessions cs JOIN cash_accounts ca ON ca.company_id=cs.company_id AND ca.id=cs.cash_account_id WHERE cs.company_id=?1 AND cs.id=?2 LIMIT 1"
   ).bind(context.companyId, saleInput.cashSessionId).first();
   if (!session || session.branch_id !== context.scopedBranchId) return json({ error: "cash_session_not_found", requestId: context.requestId }, 404, context.requestId);
-  if (session.status !== "OPEN" || session.work_area !== "RETAIL" || session.account_type !== "CASH_DRAWER") {
-    return json({ error: "open_retail_cash_session_required", requestId: context.requestId }, 409, context.requestId);
-  }
+  // Replayed receipts are still protected by current session ownership.
+  // Closed sessions may replay original receipts, but never post a new sale.
   if (session.opened_by !== identity.userId && !context.privileged) {
     return json({ error: "cash_session_operator_mismatch", requestId: context.requestId }, 403, context.requestId);
   }
+  const replay = await replayOrConflict(env.DB, context.companyId, "RETAIL_CASH_SALE", key, fingerprint, context.requestId);
+  if (replay.response) return replay.response;
+  if (session.status !== "OPEN" || session.work_area !== "RETAIL" || session.account_type !== "CASH_DRAWER") {
+    return json({ error: "open_retail_cash_session_required", requestId: context.requestId }, 409, context.requestId);
+  }
 
+  let customerName = null;
   if (saleInput.customerId) {
     const customer = await env.DB.prepare(
-      "SELECT id FROM customers WHERE company_id=?1 AND id=?2 AND status='ACTIVE' LIMIT 1"
+      "SELECT id,display_name FROM customers WHERE company_id=?1 AND id=?2 AND status='ACTIVE' LIMIT 1"
     ).bind(context.companyId, saleInput.customerId).first();
     if (!customer) return json({ error: "active_customer_required", requestId: context.requestId }, 404, context.requestId);
+    customerName = customer.display_name;
   }
 
   const productIds = saleInput.items.map(item => item.productId);
   const placeholders = productIds.map((_, index) => "?"+(index+2)).join(",");
   const productResult = await env.DB.prepare(
-    "SELECT id,sku,name,cost_amount,selling_amount,track_stock,status FROM products WHERE company_id=?1 AND id IN ("+placeholders+")"
+    "SELECT p.id,p.sku,p.name,p.cost_amount,p.selling_amount,p.track_stock,p.status,EXISTS(SELECT 1 FROM retail_serial_units u WHERE u.company_id=p.company_id AND u.product_id=p.id) AS serial_required FROM products p WHERE p.company_id=?1 AND p.id IN ("+placeholders+")"
   ).bind(context.companyId, ...productIds).all();
   const products = productResult.results || [];
   const productMap = new Map(products.map(product => [product.id, product]));
@@ -561,8 +598,19 @@ async function createCashSale(request, env, identity, membership, context) {
     return json({ error: "active_products_required", requestId: context.requestId }, 409, context.requestId);
   }
 
+  const selectedSerials=saleInput.items.flatMap(item=>(item.serials||[]).map(serial=>({productId:item.productId,serial})));
+  for(const item of saleInput.items) {
+    if((productMap.get(item.productId).serial_required===1)!==Boolean(item.serials))
+      return json({error:"serial_tracking_selection_required",requestId:context.requestId},409,context.requestId);
+  }
+  if(selectedSerials.length) {
+    const available=await env.DB.prepare("SELECT u.product_id,u.serial FROM retail_serial_units u WHERE u.company_id=?1 AND u.branch_id=?2 AND u.serial IN ("+selectedSerials.map((_,i)=>"?"+(i+3)).join(",")+") AND NOT EXISTS(SELECT 1 FROM retail_serial_allocations a WHERE a.company_id=u.company_id AND a.unit_id=u.id)").bind(context.companyId,context.scopedBranchId,...selectedSerials.map(x=>x.serial)).all();
+    const map=new Map((available.results||[]).map(x=>[x.serial,x.product_id]));
+    if(selectedSerials.some(x=>map.get(x.serial)!==x.productId)) return json({error:"serial_not_available_for_product",requestId:context.requestId},409,context.requestId);
+  }
+
   const location = await env.DB.prepare(
-    "SELECT id FROM inventory_locations WHERE company_id=?1 AND branch_id=?2 AND code='MAIN' AND status='ACTIVE' LIMIT 1"
+    "SELECT l.id FROM inventory_locations l JOIN branches b ON b.company_id=l.company_id AND b.id=l.branch_id WHERE l.company_id=?1 AND l.branch_id=?2 AND l.code IN ('MAIN','BR-'||b.branch_code||'-MAIN') AND l.status='ACTIVE' AND b.status='ACTIVE' ORDER BY CASE WHEN l.code='MAIN' THEN 0 ELSE 1 END LIMIT 1"
   ).bind(context.companyId, context.scopedBranchId).first();
   if (!location) return json({ error: "active_inventory_location_required", requestId: context.requestId }, 409, context.requestId);
 
@@ -592,6 +640,31 @@ async function createCashSale(request, env, identity, membership, context) {
     return json({ error: amounts.error || "sale_total_must_be_positive", requestId: context.requestId }, 400, context.requestId);
   }
 
+  if (saleInput.tenderedAmount !== undefined && saleInput.tenderedAmount < amounts.value.totalAmount)
+    return json({error:"insufficient_cash_tender",requestId:context.requestId},409,context.requestId);
+  const receiptContext = await env.DB.prepare(`
+    SELECT b.name AS branch_name,b.address AS branch_address,b.public_phone,
+      sm.display_name AS staff_name,ep.employee_number,
+      lp.registered_name,lp.registration_reference,lp.registered_office,lp.incorporation_status,
+      CASE WHEN d.id IS NOT NULL THEN 1 ELSE 0 END AS incorporation_verified,
+      CASE WHEN d.id IS NOT NULL AND d.reference_hint=lp.registration_reference THEN 1 ELSE 0 END AS registration_reference_verified
+    FROM branches b JOIN staff_memberships sm ON sm.company_id=b.company_id
+      AND sm.identity_subject=?3 AND sm.status='ACTIVE'
+    LEFT JOIN employee_profiles ep ON ep.company_id=sm.company_id AND ep.staff_membership_id=sm.id
+    LEFT JOIN company_legal_profiles lp ON lp.company_id=b.company_id
+    LEFT JOIN governance_documents d ON d.id=lp.incorporation_document_id AND d.company_id=b.company_id
+      AND d.document_type='CERTIFICATE_OF_INCORPORATION' AND d.verification_status='VERIFIED'
+    WHERE b.company_id=?1 AND b.id=?2 AND b.status='ACTIVE' LIMIT 1`
+  ).bind(context.companyId,context.scopedBranchId,identity.userId).first();
+  if (!receiptContext) return json({error:"receipt_identity_unavailable",requestId:context.requestId},409,context.requestId);
+  let receiptDetails;
+  try {
+    receiptDetails=receiptIdentity(receiptContext,customerName,Boolean(saleInput.customerId),
+      amounts.value.totalAmount,saleInput.tenderedAmount);
+  } catch {
+    return json({error:"receipt_identity_unavailable",requestId:context.requestId},409,context.requestId);
+  }
+
   const chartResult = await env.DB.prepare(
     "SELECT id,account_code FROM ledger_accounts WHERE company_id=?1 AND status='ACTIVE' AND account_code IN ('1200','4000','5000')"
   ).bind(context.companyId).all();
@@ -616,18 +689,36 @@ async function createCashSale(request, env, identity, membership, context) {
   const validJournal = validateJournalLines(journalLines);
   if (!validJournal.ok) return json({ error: validJournal.error, requestId: context.requestId }, 400, context.requestId);
 
+  // Only an authorized, validated sale can ask Otya ID to resolve a consenting
+  // account. Never disclose matched/unmatched status or reattribute on replay.
+  const recipient = await resolveReceiptRecipient(request, env, identity, context, normalized.value.customerPhone, routing);
   const saleId = crypto.randomUUID();
   const paymentId = crypto.randomUUID();
   const journalId = crypto.randomUUID();
   const receiptDate = new Date(Date.now() + 3 * 60 * 60 * 1000).toISOString().slice(0, 10).replace(/-/g, "");
   const receiptNumber = "OTY-" + receiptDate + "-" + saleId.slice(0, 8).toUpperCase();
   const journalNumber = "JRN-" + journalId.slice(0, 12).toUpperCase();
+  // A receipt is issued with the sale, never after a successful response.
+  // The opaque verification hash is server-only; no public lookup is enabled.
+  const receiptId = crypto.randomUUID();
+  const verificationHash = await sha256(crypto.randomUUID() + ":" + crypto.randomUUID());
+  const receiptSnapshot = JSON.stringify({
+    version: 2, receiptNumber, currency: "UGX", paymentMethod: "CASH",
+    identity:receiptDetails,
+    subtotalAmount: amounts.value.subtotalAmount, discountAmount: 0, taxAmount: 0,
+    totalAmount: amounts.value.totalAmount,
+    items: amounts.value.lines.map(line => {
+      const product = productMap.get(line.productId);
+      return { sku: product.sku, name: product.name, quantity: line.quantity,
+        unitPrice: line.unitPriceAmount, total: line.lineTotalAmount, ...(selectedSerials.some(x=>x.productId===line.productId)?{serials:selectedSerials.filter(x=>x.productId===line.productId).map(x=>x.serial).sort()}: {}) };
+    }),
+  });
   const resultBody = {
     data: {
       id: saleId, receiptNumber, status: "COMPLETED", currency: "UGX",
       subtotalAmount: amounts.value.subtotalAmount, discountAmount: 0, taxAmount: 0,
       totalAmount: amounts.value.totalAmount,
-      cashSessionId: session.id,
+      cashSessionId: session.id, receiptStatus: "ISSUED",
     },
   };
   const statements = [
@@ -640,6 +731,11 @@ async function createCashSale(request, env, identity, membership, context) {
         "INSERT INTO sale_lines (id,company_id,sale_id,product_id,sku_snapshot,name_snapshot,quantity,unit_price_amount,unit_cost_amount,discount_amount,line_total_amount) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,0,?10)"
       ).bind(crypto.randomUUID(), context.companyId, saleId, line.productId, product.sku, product.name, line.quantity, line.unitPriceAmount, line.unitCostAmount, line.lineTotalAmount);
     }),
+    ...(selectedSerials.length ? [env.DB.prepare(`INSERT INTO retail_serial_allocations(id,company_id,sale_id,unit_id)
+      SELECT lower(hex(randomblob(16))),?1,?2,u.id FROM json_each(?3) x
+      LEFT JOIN retail_serial_units u ON u.company_id=?1 AND u.branch_id=?4
+        AND u.serial=json_extract(x.value,'$.serial') AND u.product_id=json_extract(x.value,'$.productId')`)
+      .bind(context.companyId,saleId,JSON.stringify(selectedSerials),context.scopedBranchId)] : []),
     env.DB.prepare(
       "INSERT INTO payment_intents (id,company_id,branch_id,source_type,source_id,operation_type,provider_code,status,amount,fee_amount,commission_amount,currency,idempotency_key,actor_id,resolved_at) VALUES (?1,?2,?3,'SALE',?4,'COLLECTION','CASH','SUCCEEDED',?5,0,0,'UGX',?6,?7,CURRENT_TIMESTAMP)"
     ).bind(paymentId, context.companyId, context.scopedBranchId, saleId, amounts.value.totalAmount, key + ":PAYMENT", identity.userId),
@@ -673,12 +769,17 @@ async function createCashSale(request, env, identity, membership, context) {
 
   statements.push(
     env.DB.prepare(
+      "INSERT INTO issued_receipts (id,company_id,branch_id,receipt_number,receipt_kind,source_type,source_id,issue_status,currency,total_amount,receipt_snapshot_json,verification_token_hash,idempotency_key,issued_by) VALUES (?1,?2,?3,?4,'RETAIL_SALE','SALE',?5,'ISSUED','UGX',?6,?7,?8,?9,?10)"
+    ).bind(receiptId, context.companyId, context.scopedBranchId, receiptNumber, saleId,
+      amounts.value.totalAmount, receiptSnapshot, verificationHash, "RETAIL:" + await sha256(key), identity.userId),
+    ...(recipient ? [receiptOwnerStatement(env.DB,{companyId:context.companyId,receiptId,subject:recipient,actorId:identity.userId})] : []),
+    env.DB.prepare(
       "UPDATE cash_sessions SET expected_closing_amount=COALESCE(expected_closing_amount,opening_amount)+?1 WHERE company_id=?2 AND id=?3 AND status='OPEN'"
     ).bind(amounts.value.totalAmount, context.companyId, session.id),
     auditStatement(env.DB, {
       companyId: context.companyId, actorId: identity.userId, action: "RETAIL_CASH_SALE_POSTED",
       entityType: "SALE", entityId: saleId, reason: "Cash sale posted against open retail cash session",
-      requestId: context.requestId, before: null, after: resultBody.data,
+      requestId: context.requestId, before: null, after: {...resultBody.data,...(normalized.value.customerPhone ? {digitalReceiptRequested:true} : {})},
     }),
     idempotencyStatement(env.DB, {
       companyId: context.companyId, scope: "RETAIL_CASH_SALE", key, fingerprint,
@@ -694,7 +795,7 @@ async function createCashSale(request, env, identity, membership, context) {
     if (existing.response) return existing.response;
     const message = String(error?.message || "");
     if (message.includes("UNIQUE constraint failed") || message.includes("stock_quantity_after_mismatch")
-      || message.includes("sale_requires_open_retail_cash_session")) {
+      || message.includes("sale_requires_open_retail_cash_session") || message.includes("SERIAL_ALLOCATION")) {
       return json({ error: "sale_conflict_retry", requestId: context.requestId }, 409, context.requestId);
     }
     console.error("[opoint] cash sale failed", { type: error?.name || "Error" });
@@ -715,10 +816,10 @@ async function quoteRetailCollection(request, env, membership, context) {
   const productIds = items.map(item=>item.productId);
   const placeholders = productIds.map((_, index)=>"?"+(index+2)).join(",");
   const result = await env.DB.prepare(
-    "SELECT id,sku,name,selling_amount,currency,track_stock,status FROM products WHERE company_id=?1 AND id IN ("+placeholders+")"
-  ).bind(context.companyId,...productIds).all();
+    "SELECT p.id,p.sku,p.name,p.selling_amount,p.currency,p.track_stock,p.status,EXISTS(SELECT 1 FROM retail_serial_units u WHERE u.company_id=p.company_id AND u.product_id=p.id) AS serial_required,(SELECT COUNT(*) FROM retail_serial_units u WHERE u.company_id=p.company_id AND u.product_id=p.id AND u.branch_id=?"+(productIds.length+2)+" AND NOT EXISTS(SELECT 1 FROM retail_serial_allocations a WHERE a.company_id=u.company_id AND a.unit_id=u.id)) AS serial_available FROM products p WHERE p.company_id=?1 AND p.id IN ("+placeholders+")"
+  ).bind(context.companyId,...productIds,context.scopedBranchId).all();
   const location = await env.DB.prepare(
-    "SELECT id FROM inventory_locations WHERE company_id=?1 AND branch_id=?2 AND code='MAIN' AND status='ACTIVE' LIMIT 1"
+    "SELECT l.id FROM inventory_locations l JOIN branches b ON b.company_id=l.company_id AND b.id=l.branch_id WHERE l.company_id=?1 AND l.branch_id=?2 AND l.code IN ('MAIN','BR-'||b.branch_code||'-MAIN') AND l.status='ACTIVE' AND b.status='ACTIVE' ORDER BY CASE WHEN l.code='MAIN' THEN 0 ELSE 1 END LIMIT 1"
   ).bind(context.companyId,context.scopedBranchId).first();
   if (!location) return json({error:"active_inventory_location_required",requestId:context.requestId},409,context.requestId);
   const stock = await env.DB.prepare(
@@ -729,8 +830,224 @@ async function quoteRetailCollection(request, env, membership, context) {
   return json({data:quoted.value,requestId:context.requestId},200,context.requestId);
 }
 
+async function registerSerialUnit(request,env,identity,membership,context) {
+  const access=await requireWorkArea(request,membership,context,"RETAIL",["OWNER","ADMIN","MANAGER"],["SUPERVISOR","APPROVER"]);
+  if(access.response) return access.response;
+  const parsed=await readJson(request,4096);
+  if(parsed.error) return json({error:parsed.error,requestId:context.requestId},parsed.status,context.requestId);
+  const input=parsed.value,serial=normalizeSerial(input.serial),productId=clean(input.productId,80);
+  if(!serial||!productId||input.confirmSerialTracking!==true||Object.keys(input).some(k=>!["serial","productId","confirmSerialTracking"].includes(k)))
+    return json({error:"invalid_serial_registration",requestId:context.requestId},400,context.requestId);
+  const {companyId,scopedBranchId:branchId,requestId}=context;
+  const find=async()=>env.DB.prepare("SELECT product_id,branch_id,actor_id FROM retail_serial_units WHERE company_id=?1 AND serial=?2").bind(companyId,serial).first();
+  const prior=await find();
+  if(prior) return prior.product_id===productId && prior.branch_id===branchId && prior.actor_id===identity.userId
+    ? json({data:{productId,serial,registered:true},idempotentReplay:true,requestId},200,requestId)
+    : json({error:"serial_already_registered",requestId},409,requestId);
+  try {
+    await env.DB.prepare("INSERT INTO retail_serial_units(id,company_id,branch_id,product_id,serial,actor_id) VALUES (?1,?2,?3,?4,?5,?6)")
+      .bind(crypto.randomUUID(),companyId,branchId,productId,serial,identity.userId).run();
+    return json({data:{productId,serial,registered:true},requestId},201,requestId);
+  } catch(error) {
+    const old=await find();
+    if(old) return old.product_id===productId&&old.branch_id===branchId&&old.actor_id===identity.userId
+      ? json({data:{productId,serial,registered:true},idempotentReplay:true,requestId},200,requestId)
+      : json({error:"serial_already_registered",requestId},409,requestId);
+    if(String(error?.message||"").includes("SERIAL_REQUIRES_AVAILABLE_STOCK")) return json({error:"serial_requires_available_stock",requestId},409,requestId);
+    return json({error:"serial_registration_unavailable",requestId},503,requestId);
+  }
+}
+
+// A physical handover is a separate staff acknowledgement, not a payment.
+// Only full-basket quantity acknowledgement is enabled; no serial-unit proof.
+export function normalizeHandoverRequest(body,partial=false) {
+  if (!body || Object.keys(body).some(k=>!["receipt","items","confirmPhysicalHandover"].includes(k))
+      || body.confirmPhysicalHandover!==true) return null;
+  const receipt=normalizePurchaseReference(body.receipt);
+  if (!receipt || !Array.isArray(body.items) || body.items.length<1 || body.items.length>40) return null;
+  const seen=new Set();
+  const items=[];
+  for (const item of body.items) {
+    if (!item || typeof item!=="object" || Array.isArray(item) ||
+        Object.keys(item).some(k=>!(partial?["sku","quantity","serials"]:["sku","quantity"]).includes(k)) ||
+        typeof item.sku!=="string" || !item.sku.trim() || item.sku.length>80 ||
+        !Number.isSafeInteger(item.quantity) || item.quantity<1 || item.quantity>400000 || seen.has(item.sku)) return null;
+    let serials;
+    if(item.serials!==undefined) {
+      if(!partial||!Array.isArray(item.serials)||item.serials.length!==item.quantity||item.serials.length>40)return null;
+      serials=item.serials.map(normalizeSerial);
+      if(serials.some(x=>!x)||new Set(serials).size!==serials.length)return null;
+      serials.sort();
+    }
+    seen.add(item.sku); items.push({sku:item.sku,quantity:item.quantity,...(serials?{serials}:{})});
+  }
+  const serials=items.flatMap(x=>x.serials||[]);
+  if(serials.length>40||new Set(serials).size!==serials.length)return null;
+  items.sort((a,b)=>a.sku<b.sku?-1:a.sku>b.sku?1:0);
+  return {receipt,items};
+}
+
+function exactHandoverItems(requested,sold) {
+  const totals=new Map();
+  for(const line of sold) totals.set(line.sku,(totals.get(line.sku)||0)+line.quantity);
+  return requested.length===totals.size && requested.every(line=>totals.get(line.sku)===line.quantity);
+}
+
+async function recordRetailHandover(request,env,identity,membership,context,partial=false) {
+  const table=partial?"retail_pickup_events":"retail_handover_events";
+  const kind=partial?"STAFF_PICKUP_ACKNOWLEDGEMENT":"STAFF_QUANTITY_ACKNOWLEDGEMENT";
+  const access=await requireWorkArea(request,membership,context,"RETAIL",["OWNER","ADMIN","MANAGER","CASHIER"]);
+  if(access.response) return access.response;
+  const {companyId,scopedBranchId:branchId,requestId}=context;
+  const key=idempotencyKey(request);
+  if(!key) return json({error:"idempotency_key_required",requestId},400,requestId);
+  const parsed=await readJson(request,8192);
+  if(parsed.error) return json({error:parsed.error,requestId},parsed.status,requestId);
+  const input=normalizeHandoverRequest(parsed.value,partial);
+  if(!input) return json({error:"invalid_handover_request",requestId},400,requestId);
+  const fingerprint=await sha256(JSON.stringify(input));
+  const prior=async()=>env.DB.prepare(`SELECT actor_id,request_fingerprint,recorded_at FROM ${table} WHERE company_id=?1 AND branch_id=?2 AND idempotency_key=?3`).bind(companyId,branchId,key).first();
+  const replay=old=>old.actor_id===identity.userId && old.request_fingerprint===fingerprint
+    ? json({data:{receiptNumber:input.receipt,handoverRecordedAt:old.recorded_at,kind},idempotentReplay:true,requestId},200,requestId)
+    : json({error:"idempotency_key_payload_conflict",requestId},409,requestId);
+  const old=await prior();
+  if(old) return replay(old);
+  const row=await env.DB.prepare(PURCHASE_LOOKUP_SQL).bind(companyId,branchId,input.receipt).first();
+  if(!row) return json({error:"purchase_not_found",requestId},404,requestId);
+  if(row.handover_recorded_at) return json({error:"handover_already_recorded",requestId},409,requestId);
+  const purchase=projectPurchaseLookup(row);
+  if(!purchase.cashReceiptPrintable || (partial && !["NOT_RECORDED","PARTIAL"].includes(purchase.pickupStatus)) || (!partial && !exactHandoverItems(input.items,purchase.items)))
+    return json({error:"handover_requires_matching_cash_purchase_and_full_quantities",requestId},409,requestId);
+  // Recheck the same authoritative sale evidence inside the single INSERT.
+  // A simultaneous reversal, edited sale line or competing handover fails closed.
+  try {
+    const inserted=await env.DB.prepare(`
+      INSERT INTO ${table} (id,company_id,branch_id,sale_id,actor_id,idempotency_key,request_fingerprint,items_json)
+      SELECT ?4,?1,?2,v.sale_id,?5,?6,?7,?8 FROM (${PURCHASE_LOOKUP_SQL}) v
+      WHERE v.status='COMPLETED' AND v.completed_at IS NOT NULL AND v.handover_recorded_at IS NULL
+        AND v.receipt_matches=1 AND v.receipt_status='ISSUED' AND v.journal_posted=1 AND v.cash_journal_matches=1
+        AND v.receipt_snapshot=?9 AND v.lines=?10 AND v.payments=?11
+        AND v.total_amount=?12 AND v.subtotal_amount=?13 AND v.discount_amount=?14 AND v.tax_amount=?15
+        AND v.customer_linked=?16 AND v.currency='UGX'
+        AND EXISTS (SELECT 1 FROM branches WHERE company_id=?1 AND id=?2 AND status='ACTIVE')
+        AND EXISTS (SELECT 1 FROM companies WHERE id=?1 AND status='ACTIVE')
+        AND EXISTS (SELECT 1 FROM staff_memberships sm
+          WHERE sm.company_id=?1 AND sm.identity_subject=?5 AND sm.status='ACTIVE'
+            AND (sm.role_key IN ('OWNER','ADMIN') OR
+              (sm.role_key IN ('MANAGER','CASHIER') AND (sm.branch_id IS NULL OR sm.branch_id=?2)
+                AND EXISTS (SELECT 1 FROM staff_work_assignments a WHERE a.company_id=?1 AND a.staff_membership_id=sm.id
+                  AND a.branch_id=?2 AND a.work_area='RETAIL' AND a.status='ACTIVE'
+                  AND a.duty_role IN ('OPERATOR','SUPERVISOR','APPROVER')))))
+    `).bind(companyId,branchId,input.receipt,crypto.randomUUID(),identity.userId,key,fingerprint,JSON.stringify(input.items),
+      row.receipt_snapshot,row.lines,row.payments,row.total_amount,row.subtotal_amount,row.discount_amount,row.tax_amount,row.customer_linked).run();
+    if(inserted.meta?.changes!==1) {
+      const raced=await prior();
+      return raced ? replay(raced) : json({error:"handover_record_changed_review",requestId},409,requestId);
+    }
+    const stored=await prior();
+    if(!stored) return json({error:"handover_confirmation_unavailable_retry_same_key",requestId},503,requestId);
+    return json({data:{receiptNumber:input.receipt,handoverRecordedAt:stored.recorded_at,kind},requestId},201,requestId);
+  } catch(error) {
+    const raced=await prior();
+    if(raced) return replay(raced);
+    if(/UNIQUE constraint failed|PICKUP_|HANDOVER_/.test(String(error?.message||""))) return json({error:"pickup_quantity_or_serial_conflict",requestId},409,requestId);
+    console.error("[opoint] handover recording failed",{type:error?.name||"Error"});
+    return json({error:"handover_confirmation_unavailable_retry_same_key",requestId},503,requestId);
+  }
+}
+
+export function normalizeTransferRequest(body) {
+  if(!body||Object.keys(body).some(k=>!["sourceLocationId","destinationLocationId","productId","quantity","reason","confirmPhysicalTransfer"].includes(k))||body.confirmPhysicalTransfer!==true)return null;
+  const source=exactId(body.sourceLocationId),destination=exactId(body.destinationLocationId),product=exactId(body.productId),reason=clean(body.reason,240);
+  if(!source||!destination||source===destination||!product||!Number.isSafeInteger(body.quantity)||body.quantity<1||body.quantity>100000||reason.length<4)return null;
+  return {sourceLocationId:source,destinationLocationId:destination,productId:product,quantity:body.quantity,reason};
+}
+async function recordStockTransfer(request,env,identity,membership,context) {
+  const access=await requireWorkArea(request,membership,context,"RETAIL",["OWNER","ADMIN"]);
+  if(access.response)return access.response;
+  const parsed=await readJson(request,4096);
+  if(parsed.error)return json({error:parsed.error,requestId:context.requestId},parsed.status,context.requestId);
+  const input=normalizeTransferRequest(parsed.value),key=idempotencyKey(request);
+  const {companyId,scopedBranchId:branchId,requestId}=context;
+  if(!input||!key)return json({error:"invalid_transfer_request",requestId},400,requestId);
+  const fingerprint=await sha256(JSON.stringify({...input,branchId,actorId:identity.userId}));
+  const prior=await replayOrConflict(env.DB,companyId,"RETAIL_STOCK_TRANSFER",key,fingerprint,requestId);
+  if(prior.response)return prior.response;
+  const locations=await env.DB.prepare("SELECT l.id,l.branch_id FROM inventory_locations l JOIN branches b ON b.company_id=l.company_id AND b.id=l.branch_id WHERE l.company_id=?1 AND l.id IN (?2,?3) AND l.status='ACTIVE' AND b.status='ACTIVE'").bind(companyId,input.sourceLocationId,input.destinationLocationId).all();
+  const map=new Map((locations.results||[]).map(l=>[l.id,l.branch_id]));
+  if(map.get(input.sourceLocationId)!==branchId||!map.has(input.destinationLocationId))return json({error:"transfer_location_scope_invalid",requestId},409,requestId);
+  const id=crypto.randomUUID(),destinationBranchId=map.get(input.destinationLocationId);
+  const resultBody={data:{transferId:id,sourceBranchId:branchId,destinationBranchId,productId:input.productId,quantity:input.quantity,status:"CONFIRMED_PHYSICAL_TRANSFER"}};
+  const movement=async(location,type,delta)=>env.DB.prepare(`INSERT INTO stock_movements(id,company_id,product_id,location_id,movement_type,quantity_delta,quantity_after,reference_type,reference_id,idempotency_key,actor_id,reason)
+    VALUES (?1,?2,?3,?4,?5,?6,COALESCE((SELECT SUM(quantity_delta) FROM stock_movements WHERE company_id=?2 AND product_id=?3 AND location_id=?4),0)+?6,'RETAIL_TRANSFER',?7,?8,?9,?10)`)
+    .bind(crypto.randomUUID(),companyId,input.productId,location,type,delta,id,"TRANSFER:"+await sha256(key+":"+type),identity.userId,input.reason);
+  try {
+    await env.DB.batch([
+      env.DB.prepare("INSERT INTO retail_stock_transfers(id,company_id,source_branch_id,destination_branch_id,source_location_id,destination_location_id,product_id,quantity,actor_id,reason,idempotency_key,request_fingerprint) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)")
+        .bind(id,companyId,branchId,destinationBranchId,input.sourceLocationId,input.destinationLocationId,input.productId,input.quantity,identity.userId,input.reason,key,fingerprint),
+      await movement(input.sourceLocationId,"TRANSFER_OUT",-input.quantity),
+      await movement(input.destinationLocationId,"TRANSFER_IN",input.quantity),
+      auditStatement(env.DB,{companyId,actorId:identity.userId,action:"RETAIL_STOCK_TRANSFER_RECORDED",entityType:"RETAIL_TRANSFER",entityId:id,reason:input.reason,requestId,before:null,after:resultBody.data}),
+      idempotencyStatement(env.DB,{companyId,scope:"RETAIL_STOCK_TRANSFER",key,fingerprint,status:201,body:resultBody,resourceType:"RETAIL_TRANSFER",resourceId:id})
+    ]);
+    return json(resultBody,201,requestId);
+  }catch(error){
+    const retry=await replayOrConflict(env.DB,companyId,"RETAIL_STOCK_TRANSFER",key,fingerprint,requestId);
+    if(retry.response)return retry.response;
+    if(/TRANSFER_|CHECK constraint failed|stock_quantity_after_mismatch|UNIQUE constraint failed/.test(String(error?.message||"")))
+      return json({error:"transfer_stock_scope_or_serial_review_required",requestId},409,requestId);
+    return json({error:"transfer_confirmation_unavailable_retry_same_key",requestId},503,requestId);
+  }
+}
+
+export function normalizeReturnRequest(body) {
+  if(!body||Object.keys(body).some(k=>!["receipt","items","confirmPhysicalReturn","reason"].includes(k))||
+      !["DEFECTIVE","WRONG_ITEM","CUSTOMER_REQUEST","WARRANTY_REVIEW","OTHER"].includes(body.reason))return null;
+  const normalized=normalizeHandoverRequest({receipt:body.receipt,items:body.items,confirmPhysicalHandover:body.confirmPhysicalReturn},true);
+  return normalized ? {...normalized,reason:body.reason}:null;
+}
+async function recordReturnIntake(request,env,identity,membership,context) {
+  const access=await requireWorkArea(request,membership,context,"RETAIL",["OWNER","ADMIN","MANAGER","CASHIER"]);
+  if(access.response)return access.response;
+  const parsed=await readJson(request,8192);
+  if(parsed.error)return json({error:parsed.error,requestId:context.requestId},parsed.status,context.requestId);
+  const input=normalizeReturnRequest(parsed.value),key=idempotencyKey(request);
+  const {companyId,scopedBranchId:branchId,requestId}=context;
+  if(!input||!key)return json({error:"invalid_return_intake",requestId},400,requestId);
+  const fingerprint=await sha256(JSON.stringify(input));
+  const find=async()=>env.DB.prepare("SELECT id,actor_id,request_fingerprint,recorded_at FROM retail_return_events WHERE company_id=?1 AND branch_id=?2 AND idempotency_key=?3").bind(companyId,branchId,key).first();
+  const project=row=>({returnId:row.id,receiptNumber:input.receipt,recordedAt:row.recorded_at,status:"RECEIVED_FOR_INSPECTION",refundIssued:false,stockRestored:false});
+  const replay=row=>row.actor_id===identity.userId&&row.request_fingerprint===fingerprint?json({data:project(row),idempotentReplay:true,requestId},200,requestId):json({error:"idempotency_key_payload_conflict",requestId},409,requestId);
+  const old=await find();if(old)return replay(old);
+  try{
+    const inserted=await env.DB.prepare(`INSERT INTO retail_return_events(id,company_id,branch_id,sale_id,actor_id,idempotency_key,request_fingerprint,reason,items_json)
+      SELECT ?4,?1,?2,s.id,?5,?6,?7,?8,?9 FROM sales s
+      WHERE s.company_id=?1 AND s.branch_id=?2 AND s.receipt_number=?3 AND s.status IN ('COMPLETED','PARTIALLY_REFUNDED','REFUNDED')
+       AND EXISTS(SELECT 1 FROM branches WHERE company_id=?1 AND id=?2 AND status='ACTIVE')
+       AND EXISTS(SELECT 1 FROM companies WHERE id=?1 AND status='ACTIVE')
+       AND EXISTS(SELECT 1 FROM staff_memberships sm WHERE sm.company_id=?1 AND sm.identity_subject=?5 AND sm.status='ACTIVE'
+        AND (sm.role_key IN ('OWNER','ADMIN') OR (sm.role_key IN ('MANAGER','CASHIER') AND (sm.branch_id IS NULL OR sm.branch_id=?2)
+        AND EXISTS(SELECT 1 FROM staff_work_assignments a WHERE a.company_id=?1 AND a.staff_membership_id=sm.id AND a.branch_id=?2 AND a.work_area='RETAIL' AND a.status='ACTIVE' AND a.duty_role IN ('OPERATOR','SUPERVISOR','APPROVER')))))
+    `).bind(companyId,branchId,input.receipt,crypto.randomUUID(),identity.userId,key,fingerprint,input.reason,JSON.stringify(input.items)).run();
+    const stored=await find();
+    if(inserted.meta?.changes!==1)return stored?replay(stored):json({error:"return_purchase_not_available",requestId},409,requestId);
+    return stored?json({data:project(stored),requestId},201,requestId):json({error:"return_confirmation_unavailable_retry_same_key",requestId},503,requestId);
+  }catch(error){
+    const existing=await find();if(existing)return replay(existing);
+    if(/RETURN_|UNIQUE constraint failed/.test(String(error?.message||"")))return json({error:"return_quantity_or_serial_conflict",requestId},409,requestId);
+    return json({error:"return_confirmation_unavailable_retry_same_key",requestId},503,requestId);
+  }
+}
+
 export async function handleRetailWriteRoutes(request, env, identity, membership, context) {
   const url = new URL(request.url);
+  if (url.pathname === "/v1/retail/returns" && request.method === "POST") return recordReturnIntake(request,env,identity,membership,context);
+  if (url.pathname === "/v1/retail/transfers" && request.method === "POST") return recordStockTransfer(request,env,identity,membership,context);
+  if (url.pathname === "/v1/retail/serial-units" && request.method === "POST") return registerSerialUnit(request,env,identity,membership,context);
+  if (url.pathname === "/v1/retail/pickups" && request.method === "POST") return recordRetailHandover(request,env,identity,membership,context,true);
+  if (url.pathname === "/v1/retail/handover" && request.method === "POST") {
+    return recordRetailHandover(request,env,identity,membership,context);
+  }
   if (url.pathname === "/v1/retail/collection-quote" && request.method === "POST") {
     return quoteRetailCollection(request, env, membership, context);
   }
@@ -756,3 +1073,4 @@ export async function handleRetailWriteRoutes(request, env, identity, membership
   }
   return null;
 }
+

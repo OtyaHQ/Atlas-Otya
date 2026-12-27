@@ -6,26 +6,39 @@ import { dirname } from "node:path";
 import { pathToFileURL } from "node:url";
 import { openRehearsalDatabase } from "./sqlite-d1.mjs";
 import worker from "../src/index.mjs";
+import { readJsonObject } from "../src/http-input.mjs";
 
 const allowed = new Set(["/health", "/v1/capabilities", "/v1/me", "/v1/branches", "/v1/products", "/v1/overview", "/v1/ledger/entries", "/v1/staff", "/v1/me/work-assignments", "/v1/sales", "/v1/retail/purchase-lookup"]);
 const headersToForward = ["authorization", "x-company-id", "x-branch-id"];
 const maxIdentityBytes = 16384;
 const failure = (status, error) => Response.json({ error }, { status });
 
-export function oidVerificationBinding(origin, fetchImpl = fetch) {
+export function oidVerificationBinding(origin, fetchImpl = fetch, {receiptIdentity=false}={}) {
   const url = new URL(origin);
   if (url.username || url.password || url.pathname !== "/" || url.search || url.hash ||
       !(url.protocol === "https:" || (url.protocol === "http:" && url.hostname === "127.0.0.1"))) {
     throw new Error("OID must be an explicit HTTPS origin or IPv4 loopback HTTP origin");
   }
-  const endpoint = new URL("/auth/verify", url);
+  if(receiptIdentity&&(url.protocol!=="http:"||url.hostname!=="127.0.0.1"||!url.port))throw new Error("Receipt identity rehearsal needs a local OID origin");
   return Object.freeze({
     async fetch(req) {
-      if (req.method !== "GET" || req.url !== "https://oid/auth/verify") return failure(503, "identity_service_unavailable");
+      const statusRequest=receiptIdentity&&req.method==="GET"&&req.url==="https://oid/auth/client/onboarding/status";
+      const receiptLookup=receiptIdentity&&req.method==="POST"&&req.url==="https://oid/internal/atlas/receipt-recipient";
+      if(!statusRequest&&!receiptLookup&&(req.method!=="GET"||req.url!=="https://oid/auth/verify"))return failure(503,"identity_service_unavailable");
       try {
+        const headers={authorization:req.headers.get("authorization")||"",accept:"application/json"};
+        let body;
+        if(receiptLookup){
+          const token=req.headers.get("x-otya-service-token")||"";
+          if(req.headers.get("x-otya-service")!=="atlas-receipts"||!/^[a-f0-9]{64}$/.test(token))return failure(403,"service_not_allowed");
+          const parsed=await readJsonObject(req,1024);
+          if(parsed.error)return failure(400,"invalid_request");
+          body=JSON.stringify(parsed.value);
+          Object.assign(headers,{"content-type":"application/json","x-otya-service":"atlas-receipts","x-otya-service-token":token});
+        }
+        const endpoint=new URL(new URL(req.url).pathname,url);
         const result = await fetchImpl(endpoint, {
-          method: "GET", redirect: "error", signal: AbortSignal.timeout(5000),
-          headers: { authorization: req.headers.get("authorization") || "", accept: "application/json" },
+          method:req.method,redirect:"error",signal:AbortSignal.timeout(5000),headers,...(body?{body}:{}),
         });
         if (!result.ok) {
           await result.body?.cancel();
@@ -55,10 +68,11 @@ export function oidVerificationBinding(origin, fetchImpl = fetch) {
 
 export function createReadOnlyAtlasHost(options) { return createAtlasHost({...options, branchManagement:false,catalogManagement:false}); }
 export function createBranchManagementAtlasHost(options) { return createAtlasHost({...options, branchManagement:true}); }
-function createAtlasHost({ database, oidOrigin, fetchImpl, branchManagement, catalogManagement=false }) {
+function createAtlasHost({ database, oidOrigin, fetchImpl, branchManagement, catalogManagement=false,receiptHistory=false }) {
   const file = realpathSync(database);
   if (!statSync(file).isFile()) throw new Error("An existing SQLite rehearsal file is required");
-  const identity = oidVerificationBinding(oidOrigin, fetchImpl);
+  if(receiptHistory&&branchManagement)throw new Error("Receipt history rehearsal is read-only");
+  const identity = oidVerificationBinding(oidOrigin, fetchImpl,{receiptIdentity:receiptHistory});
   let lock;
   if(branchManagement){
     const info=statSync(file),root=statSync(dirname(file));
@@ -76,9 +90,11 @@ function createAtlasHost({ database, oidOrigin, fetchImpl, branchManagement, cat
     if (!db.sqlite.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='_atlas_rehearsal_marker'").get()
       || db.sqlite.prepare("SELECT version FROM _atlas_rehearsal_marker").get()?.version !== 1) throw new Error("Synthetic Atlas rehearsal marker required");
     if(branchManagement&&db.sqlite.prepare("SELECT 1 FROM staff_memberships WHERE identity_subject NOT LIKE 'synthetic-%' LIMIT 1").get())throw new Error("Non-synthetic membership");
+    if(receiptHistory&&db.sqlite.prepare("SELECT 1 FROM customer_receipt_owners WHERE identity_subject NOT LIKE 'synthetic-%' LIMIT 1").get())throw new Error("Non-synthetic receipt owner");
   } catch (error) { db.close();if(lock)rmdirSync(lock);throw error; }
   const env = Object.freeze({ DB: db.DB, OID, PAYMENT_EXECUTION_ENABLED: "false", PROVIDER_EXECUTION_ENABLED: "false",
-    PHONE_VERIFICATION_ENABLED: "false", ACCOUNT_EVENT_EMAIL_ENABLED: "false" });
+    PHONE_VERIFICATION_ENABLED: "false", ACCOUNT_EVENT_EMAIL_ENABLED: "false",
+    CLIENT_RECEIPT_HISTORY_ENABLED:receiptHistory?"true":"false",CLIENT_AUTOMATIC_RECEIPTS_ENABLED:"false" });
   const server = createServer({ maxHeaderSize: 16384, requestTimeout: 10000, headersTimeout: 5000 }, async (req, res) => {
     let response;
     try {
@@ -89,7 +105,7 @@ function createAtlasHost({ database, oidOrigin, fetchImpl, branchManagement, cat
       else if (!req.url?.startsWith("/") || req.url.startsWith("//") || req.url.length > 2048 || /[\\#]/.test(req.url)) response = failure(400, "invalid_request");
       else {
         const target = new URL(req.url, "http://" + host);
-        if (!allowed.has(target.pathname) || req.url.split("?")[0] !== target.pathname) response = failure(404, "not_found");
+        if ((!allowed.has(target.pathname)&&!(receiptHistory&&target.pathname==="/v1/client/receipts")) || req.url.split("?")[0] !== target.pathname) response = failure(404, "not_found");
         else if (target.pathname === "/v1/capabilities") response = Response.json({
           product: "Atlas", rehearsal: true, readOnly: !branchManagement, branchManagementEnabled:branchManagement, ...(catalogManagement===true&&branchManagement?{catalogManagementEnabled:true}:{}), paymentsEnabled: false, providerExecutionEnabled: false,
           salesPostingEnabled: false, journalPostingEnabled: false, cashMovementEnabled: false, openingStockEnabled: false,

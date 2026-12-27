@@ -1,6 +1,7 @@
 import {
   assignmentMatchesScope,
   canManageWorkAssignments,
+  canPerformWorkAreaWrite,
   WORK_AREAS,
   normalizeAssignmentStatus,
   normalizeWorkAssignment,
@@ -22,6 +23,7 @@ import { handleGovernanceRoutes } from "./governance.mjs";
 import { handleHrRoutes } from "./hr.mjs";
 import { handleFinanceRoutes } from "./finance.mjs";
 import { readJsonObject as readJson } from "./http-input.mjs";
+import { handleCustomerReceiptHistory } from "./customer-receipt-history.mjs";
 
 const REQUIRED_TABLES = [
   "companies", "branches", "staff_memberships", "company_creation_requests", "idempotency_records",
@@ -37,12 +39,12 @@ const REQUIRED_TABLES = [
   "asset_assignments", "provider_relationships", "provider_outlet_accounts", "provider_operator_profiles",
   "provider_balance_observations", "capture_records", "capture_extractions", "provider_statement_imports",
   "provider_transaction_records", "provider_statement_rows", "provider_message_captures",
-  "issued_receipts", "receipt_events",
+  "issued_receipts", "receipt_events", "customer_receipt_owners", "retail_handover_events", "retail_serial_units", "retail_serial_allocations", "retail_pickup_events", "retail_pickup_serials", "retail_stock_transfers", "retail_return_events", "retail_return_serials",
   "governance_documents", "company_legal_profiles", "company_legal_profile_events",
   "compliance_obligations", "compliance_obligation_events", "governance_document_events",
 ];
 const REQUIRED_INDEXES = [
-  "idx_reconciliation_company_branch_type_date_without_provider",
+  "idx_reconciliation_company_branch_type_date_without_provider", "idx_retail_serial_product_branch", "idx_retail_serial_sale", "idx_retail_pickup_sale", "idx_retail_return_sale", "idx_customer_receipt_owner_subject",
 ];
 const REQUIRED_GUARDS = [
   "companies_single_company_guard", "branches_one_active_primary_per_company", "branch_primary_status_guard",
@@ -59,7 +61,12 @@ const REQUIRED_GUARDS = [
   "provider_transaction_records_no_update",
   "provider_transaction_records_no_delete",
   "provider_outlet_account_active_guard",
+  "retail_transfer_scope_guard", "retail_transfer_stock_guard", "retail_transfer_movement_no_update", "retail_transfer_movement_no_delete", "retail_return_scope_guard", "retail_return_quantity_guard", "retail_return_serial_guard", "retail_return_serial_insert", "retail_return_serial_link_guard", "retail_stock_transfers_no_update", "retail_stock_transfers_no_delete", "retail_return_events_no_update", "retail_return_events_no_delete", "retail_return_serials_no_update", "retail_return_serials_no_delete",
+  "retail_serial_registration_guard", "retail_serial_allocation_guard", "retail_serial_receipt_guard", "retail_pickup_scope_guard", "legacy_handover_pickup_guard", "retail_pickup_quantity_guard", "retail_pickup_serial_guard", "retail_pickup_serial_insert", "retail_pickup_serial_link_guard",
+  "retail_serial_units_no_update", "retail_serial_units_no_delete", "retail_serial_allocations_no_update", "retail_serial_allocations_no_delete", "retail_pickup_events_no_update", "retail_pickup_events_no_delete", "retail_pickup_serials_no_update", "retail_pickup_serials_no_delete",
+  "retail_handover_scope_guard", "retail_handover_quantity_guard", "retail_handover_no_update", "retail_handover_no_delete",
   "issued_receipts_source_guard",
+  "customer_receipt_owner_insert_guard", "customer_receipt_owners_immutable", "customer_receipt_owners_retained",
   "issued_receipts_no_delete",
   "issued_receipt_events_no_update",
   "issued_receipt_events_no_delete",
@@ -171,9 +178,23 @@ async function sha256(value) {
   return Array.from(digest, byte => byte.toString(16).padStart(2, "0")).join("");
 }
 
+// Scope identifiers are security selectors, never display text. Reject
+// duplicates, conflicting header/query values and oversized IDs rather than
+// silently trimming or truncating them into a different resource identifier.
+function exactScope(request, params, name, header) {
+  const values = params.getAll(name);
+  const supplied = request.headers.get(header);
+  const valid = value => typeof value === "string" && /^[A-Za-z0-9._:-]{1,80}$/.test(value);
+  if (values.length > 1 || (values.length === 1 && !valid(values[0])) ||
+      (supplied !== null && !valid(supplied))) return { error: "invalid_scope_identifier" };
+  if (supplied !== null && values.length === 1 && supplied !== values[0])
+    return { error: "scope_selector_conflict" };
+  return { value: supplied ?? values[0] ?? null };
+}
+
 async function verifyIdentity(request, env) {
   const authorization = request.headers.get("authorization") || "";
-  if (!authorization.startsWith("Bearer ") || authorization.length > 8192) return { response: json({ error: "unauthorized" }, 401) };
+  if (!/^Bearer [A-Za-z0-9._~+/-]+=*$/.test(authorization) || authorization.length > 8192) return { response: json({ error: "unauthorized" }, 401) };
   if (!env.OID?.fetch) return { response: json({ error: "identity_service_unavailable" }, 503) };
   try {
     const response = await env.OID.fetch(new Request("https://oid/auth/verify", {
@@ -182,21 +203,26 @@ async function verifyIdentity(request, env) {
       signal: AbortSignal.timeout(8000),
     }));
     if (response.status === 401 || response.status === 403) {
+      void response.body?.cancel().catch(() => {});
       return { response: json({ error: "unauthorized" }, 401) };
     }
     // A temporary OID outage or rate limit is not evidence that the user token
     // is invalid. Return 503 so the browser preserves its session and can retry.
-    if (!response.ok) {
+    if (!response.ok || !/^application\/json(?:\s*;|$)/i.test(response.headers.get("content-type") || "")) {
+      void response.body?.cancel().catch(() => {});
       return { response: json({ error: "identity_service_unavailable" }, 503) };
     }
-    const data = await response.json();
-    if (data?.ok !== true || typeof data.user_id !== "string" || !data.user_id.trim()) {
+    const parsed = await readJson(response, 16_384);
+    if (parsed.error) return { response: json({ error: "identity_service_unavailable" }, 503) };
+    const data = parsed.value;
+    if (data?.ok !== true || typeof data.user_id !== "string" || !data.user_id ||
+        data.user_id.length > 256 || /[\s\u0000-\u001f\u007f]/.test(data.user_id)) {
       return { response: json({ error: "unauthorized" }, 401) };
     }
     return {
       identity: {
         userId: data.user_id,
-        email: typeof data.email === "string" ? data.email.toLowerCase() : null,
+        email: typeof data.email === "string" && data.email.length <= 254 && !/[\s\u0000-\u001f\u007f]/.test(data.email) ? data.email.toLowerCase() : null,
         emailVerified: data.email_verified === true || data.email_verified === 1 || data.email_verified === "true",
       },
     };
@@ -349,7 +375,7 @@ async function handleWorkAssignmentRoutes(request, env, identity, membership, ur
     const normalized = normalizeWorkAssignment(parsed.value);
     if (normalized.error) return json({ error: normalized.error, requestId }, 400, requestId);
     const input = normalized.value;
-    const idempotencyKey = clean(request.headers.get("idempotency-key"), 128);
+    const idempotencyKey = request.headers.get("idempotency-key") || "";
     if (!/^[A-Za-z0-9._:-]{8,128}$/.test(idempotencyKey)) {
       return json({ error: "idempotency_key_required", requestId }, 400, requestId);
     }
@@ -467,7 +493,12 @@ async function createCompany(request, env, identity, body) {
   const displayName = normalizeCompanyName(body.displayName);
   const legalName = clean(body.legalName, 180) || null;
   const branchName = clean(body.branchName || "Main branch", 100) || "Main branch";
-  const idempotencyKey = clean(request.headers.get("idempotency-key"), 128);
+  // Production is an installation for Otya Core Limited, not a SaaS company registry.
+  if (env.ENVIRONMENT === "production" &&
+      (body.displayName !== "Otya Core Limited" || body.legalName !== "Otya Core Limited")) {
+    return json({ error: "company_identity_mismatch" }, 400);
+  }
+  const idempotencyKey = request.headers.get("idempotency-key") || "";
   if (displayName.length < 2) return json({ error: "company_name_required" }, 400);
   if (!/^[A-Za-z0-9._:-]{8,128}$/.test(idempotencyKey)) return json({ error: "idempotency_key_required" }, 400);
   const ownerName = clean(body.ownerName, 120) || identity.email?.split("@")[0] || "Owner";
@@ -566,7 +597,7 @@ async function createBranch(request, env, identity, membership, body, requestId)
   const normalized = normalizeBranchInput(body);
   if (normalized.error) return json({ error: normalized.error, requestId }, 400, requestId);
   const input = normalized.value;
-  const idempotencyKey = clean(request.headers.get("idempotency-key"), 128);
+  const idempotencyKey = request.headers.get("idempotency-key") || "";
   if (!/^[A-Za-z0-9._:-]{8,128}$/.test(idempotencyKey)) {
     return json({ error: "idempotency_key_required", requestId }, 400, requestId);
   }
@@ -681,7 +712,7 @@ async function handle(request, env) {
       const missingTables = REQUIRED_TABLES.filter(name => !names.has(name));
       const missingGuards = REQUIRED_GUARDS.filter(name => !names.has(name));
       const missingIndexes = REQUIRED_INDEXES.filter(name => !names.has(name));
-      const requiredMigrations = ["0001_opoint_core", "0002_operational_hardening", "0003_financial_integrity_guards", "0004_staff_work_assignments", "0005_enterprise_automation", "0006_message_capture_and_receipts", "0007_provider_operator_access", "0008_staff_invitations", "0009_cash_session_lifecycle", "0010_provider_float_integrity", "0011_single_company_guard", "0012_branch_operations_metadata", "0013_company_governance_compliance", "0014_journal_branch_scope", "0015_reconciliation_null_provider_scope"];
+      const requiredMigrations = ["0001_opoint_core", "0002_operational_hardening", "0003_financial_integrity_guards", "0004_staff_work_assignments", "0005_enterprise_automation", "0006_message_capture_and_receipts", "0007_provider_operator_access", "0008_staff_invitations", "0009_cash_session_lifecycle", "0010_provider_float_integrity", "0011_single_company_guard", "0012_branch_operations_metadata", "0013_company_governance_compliance", "0014_journal_branch_scope", "0015_reconciliation_null_provider_scope", "0016_customer_receipt_owners", "0017_operations_control_events", "0018_retail_handover", "0019_retail_pickups_and_serial_units", "0020_retail_returns_transfers"];
       const missingMigrations = requiredMigrations.filter(name => !migrationNames.has(name));
       const ready = missingTables.length === 0 && missingGuards.length === 0 && missingIndexes.length === 0 && missingMigrations.length === 0;
       return json({ service: "Opoint", status: ready ? "ready" : "schema_not_ready", schemaReady: ready, requestId }, ready ? 200 : 503, requestId);
@@ -698,6 +729,7 @@ async function handle(request, env) {
       aiAssistantEnabled: false,
       phoneVerificationEnabled: env.PHONE_VERIFICATION_ENABLED === "true",
       salesPostingEnabled: true,
+      automaticCustomerReceiptsEnabled: env.CLIENT_AUTOMATIC_RECEIPTS_ENABLED === "true",
       journalPostingEnabled: true,
       cashMovementEnabled: true,
       openingStockEnabled: true,
@@ -705,9 +737,17 @@ async function handle(request, env) {
       billPaymentsEnabled: false,
       airtimeAndDataEnabled: false,
       efrisSubmissionEnabled: false,
-      notice: "Financial provider execution remains disabled pending security, provider and compliance release gates.",
+      notice: "Retail product payment collection is disabled pending acceptance. Agency deposits, withdrawals, airtime and bills are performed on physical SIM/provider channels outside Atlas.",
       requestId,
     }, 200, requestId);
+  }
+
+  // Physical SIM agency transactions are external to Atlas. Fail closed even
+  // when provider flags are accidentally enabled. Keep the two exact historical
+  // GET endpoints subject to their existing identity, branch and role checks.
+  if (/^\/v1\/(?:billers|agency|payment-intents)(?:\/|$)/.test(url.pathname) &&
+      !(request.method === "GET" && ["/v1/agency/operations", "/v1/payment-intents"].includes(url.pathname))) {
+    return json({ error: "not_found", requestId }, 404, requestId);
   }
 
   if (request.method === "OPTIONS") return json({ error: "method_not_allowed", requestId }, 405, requestId);
@@ -715,6 +755,7 @@ async function handle(request, env) {
   const verified = await verifyIdentity(request, env);
   if (verified.response) return verified.response;
   const identity = verified.identity;
+  if (url.pathname === '/v1/client/receipts') return handleCustomerReceiptHistory(request,env,identity,requestId);
 
   const myProviderOperatorAssignments = await handleMyProviderOperatorAssignments(request, env, identity, requestId);
   if (myProviderOperatorAssignments) return myProviderOperatorAssignments;
@@ -753,7 +794,11 @@ async function handle(request, env) {
     return createCompany(request, env, identity, parsed.value);
   }
 
-  const companyId = clean(request.headers.get("x-company-id") || url.searchParams.get("companyId"), 80);
+  const companyScope = exactScope(request, url.searchParams, "companyId", "x-company-id");
+  const branchScope = exactScope(request, url.searchParams, "branchId", "x-branch-id");
+  if (companyScope.error || branchScope.error)
+    return json({ error: companyScope.error || branchScope.error, requestId }, 400, requestId);
+  const companyId = companyScope.value;
   const membership = await requireMembership(env, identity.userId, companyId);
   if (!membership) return json({ error: "company_access_denied", requestId }, 403, requestId);
   const phoneVerificationResponse = await handleOpointPhoneVerification(request, env, membership, url, requestId);
@@ -826,7 +871,7 @@ async function handle(request, env) {
     return json({ data: rows.results || [], requestId }, 200, requestId);
   }
 
-  const requestedBranchId = clean(request.headers.get("x-branch-id") || url.searchParams.get("branchId"), 80) || null;
+  const requestedBranchId = branchScope.value;
   if (!privileged && membership.branch_id && requestedBranchId && membership.branch_id !== requestedBranchId) {
     return json({ error: "branch_access_denied", requestId }, 403, requestId);
   }
@@ -974,6 +1019,19 @@ async function handle(request, env) {
     return json({ data: rows.results || [], requestId }, 200, requestId);
   }
 
+  if (request.method === "GET" && url.pathname === "/v1/retail/stock-options") {
+    if(!privileged)return json({error:"owner_or_admin_required",requestId},403,requestId);
+    const rows=await env.DB.prepare(`SELECT p.id AS product_id,p.sku,p.name,l.id AS location_id,l.branch_id,b.name AS branch_name,l.name AS location_name,CASE WHEN l.code IN ('MAIN','BR-'||b.branch_code||'-MAIN') THEN 1 ELSE 0 END AS serial_registration_allowed,
+      COALESCE(SUM(m.quantity_delta),0) AS quantity_on_hand,
+      EXISTS(SELECT 1 FROM retail_serial_units u WHERE u.company_id=p.company_id AND u.product_id=p.id) AS serial_required
+      FROM products p JOIN inventory_locations l ON l.company_id=p.company_id AND l.status='ACTIVE'
+      JOIN branches b ON b.company_id=l.company_id AND b.id=l.branch_id AND b.status='ACTIVE'
+      LEFT JOIN stock_movements m ON m.company_id=p.company_id AND m.product_id=p.id AND m.location_id=l.id
+      WHERE p.company_id=?1 AND p.status='ACTIVE' AND p.track_stock=1
+      GROUP BY p.id,l.id ORDER BY p.name,b.name,l.name LIMIT 500`).bind(companyId).all();
+    return json({data:rows.results||[],requestId},200,requestId);
+  }
+
   if (request.method === "GET" && url.pathname === "/v1/stock") {
     const area = await requireArea("RETAIL");
     if (area.response) return area.response;
@@ -992,7 +1050,14 @@ async function handle(request, env) {
     if (!reference || url.searchParams.getAll("receipt").length !== 1) return json({ error: "invalid_receipt", requestId }, 400, requestId);
     const row = await env.DB.prepare(PURCHASE_LOOKUP_SQL).bind(companyId, scopedBranchId, reference).first();
     if (!row) return json({ error: "purchase_not_found", requestId }, 404, requestId);
-    return json({ data: projectPurchaseLookup(row), requestId }, 200, requestId);
+    const purchase=projectPurchaseLookup(row);
+    const pickupAllowed=purchase.cashReceiptPrintable && ["NOT_RECORDED","PARTIAL"].includes(purchase.pickupStatus) &&
+      membership.company_status==="ACTIVE" && ["OWNER","ADMIN","MANAGER","CASHIER"].includes(membership.role_key) &&
+      (privileged || canPerformWorkAreaWrite(area.assignment,["OPERATOR","SUPERVISOR","APPROVER"]));
+    const returnAllowed=membership.company_status==="ACTIVE" && ["OWNER","ADMIN","MANAGER","CASHIER"].includes(membership.role_key) &&
+      (privileged || canPerformWorkAreaWrite(area.assignment,["OPERATOR","SUPERVISOR","APPROVER"])) &&
+      ["COMPLETED","PARTIALLY_REFUNDED","REFUNDED"].includes(purchase.saleStatus) && purchase.returnItems.some(x=>x.remaining>0);
+    return json({ data: {...purchase,pickupAllowed,returnAllowed}, requestId }, 200, requestId);
   }
 
   if (request.method === "GET" && url.pathname === "/v1/sales") {
@@ -1109,13 +1174,6 @@ async function handle(request, env) {
     const rows = await env.DB.prepare(
       "SELECT id,branch_id,provider_code,operation_type,status,amount,commission_amount,provider_reference,customer_reference_last4,recording_mode,actor_id,created_at FROM agency_operations WHERE company_id=?1 AND (?2 IS NULL OR branch_id=?2) ORDER BY created_at DESC LIMIT 100"
     ).bind(companyId, scopedBranchId).all();
-    return json({ data: rows.results || [], requestId }, 200, requestId);
-  }
-
-  if (request.method === "GET" && url.pathname === "/v1/billers") {
-    const rows = await env.DB.prepare(
-      "SELECT id,provider_code,biller_code,biller_name,category,status,updated_at FROM biller_catalog WHERE status='ACTIVE' ORDER BY category,biller_name LIMIT 200"
-    ).all();
     return json({ data: rows.results || [], requestId }, 200, requestId);
   }
 

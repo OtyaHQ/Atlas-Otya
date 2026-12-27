@@ -71,16 +71,20 @@ test("a verified invitee can redeem an invitation before they have an active com
   assert.ok(activationHandler > membershipGuard);
 });
 
-test("ordinary browser workspace never provisions a company; invitations still work", () => {
+test("only the explicitly authorized first owner receives the one-time private company setup", () => {
   const client = read("app/workspace/workspace-client.tsx");
   assert.match(client, /session\.memberships\.length === 0/);
   assert.match(client, /pendingMembershipsLoaded/);
   assert.match(client, /pendingMemberships\.length > 0/);
   assert.match(client, /Company access required/);
   assert.match(client, /Accept your invitation/);
-  assert.doesNotMatch(client, /bootstrapCompany|FIRST-OWNER SETUP|company\/bootstrap|ownerBootstrapAllowed/);
+  assert.match(client, /session\.ownerBootstrapAllowed === true/);
+  assert.match(client, /legalName: "Otya Core Limited"/);
+  assert.match(client, /idempotency-key/);
   const route = read("app/api/otyapoint/company/bootstrap/route.ts");
-  assert.match(route, /company_creation_disabled/);
-  assert.match(route, /status: 410/);
-  assert.doesNotMatch(route, /proxyOpointRequest|\/v1\/companies/);
+  assert.match(route, /proxyOpointRequest\(request, "\/v1\/companies"/);
+  assert.match(route, /requireSameOrigin: true/);
+  assert.match(route, /requireOwnerBootstrap: true/);
+  const runtime = read("lib/server/otya-runtime.ts");
+  assert.match(runtime, /options\.requireOwnerBootstrap && \(sessionResult\.session\.ownerBootstrapAllowed !== true/);
 });

@@ -3,7 +3,7 @@ import "./globals.css";
 
 export const metadata: Metadata = {
   title: "Atlas Web — Staff Management",
-  description: "Private Otya workspace. Retail and mobile-money agency operations, with clear financial separation.",
+  description: "Private Otya workspace. Retail, inventory, staff and financial records.",
   applicationName: "Atlas Web",
 };
 
