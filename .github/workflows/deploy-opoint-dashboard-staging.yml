@@ -35,7 +35,7 @@ jobs:
         shell: bash
         env:
           CONFIRM: ${{ inputs.confirm }}
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_STAGING }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_STAGING_DASHBOARD }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID || secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
           set -euo pipefail
@@ -48,20 +48,20 @@ jobs:
             exit 1
           }
           test -n "$CLOUDFLARE_API_TOKEN" || {
-            echo "::error::Configure the dedicated CLOUDFLARE_API_TOKEN_STAGING secret; never substitute a production token."
+            echo "::error::Configure the dedicated CLOUDFLARE_API_TOKEN_STAGING_DASHBOARD secret; never substitute a production token."
             exit 1
           }
 
       - name: Verify dedicated staging account token before deployment
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID || secrets.CLOUDFLARE_ACCOUNT_ID }}
-          CLOUDFLARE_API_TOKEN_STAGING: ${{ secrets.CLOUDFLARE_API_TOKEN_STAGING }}
+          CLOUDFLARE_API_TOKEN_STAGING: ${{ secrets.CLOUDFLARE_API_TOKEN_STAGING_DASHBOARD }}
         run: node scripts/verify-staging-token.mjs
 
       - name: Require private OID and Atlas API Workers
         shell: bash
         env:
-          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_STAGING }}
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_STAGING_DASHBOARD }}
           CF_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID || secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
           set -euo pipefail
@@ -94,20 +94,20 @@ jobs:
 
       - name: Dry-run Vinext Cloudflare deployment
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_STAGING }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_STAGING_DASHBOARD }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID || secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: npx @vinext/cloudflare deploy --env staging --dry-run
 
       - name: Deploy the private staging dashboard Worker
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_STAGING }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_STAGING_DASHBOARD }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID || secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: npx @vinext/cloudflare deploy --env staging
 
       - name: Verify the dashboard has no public workers.dev or preview hostname
         shell: bash
         env:
-          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_STAGING }}
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_STAGING_DASHBOARD }}
           CF_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID || secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
           set -euo pipefail
