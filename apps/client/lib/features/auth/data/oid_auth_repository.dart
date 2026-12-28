@@ -536,11 +536,17 @@ class OidAuthRepository
             .timeout(const Duration(seconds: 10));
         final refreshData = _decode(refreshResponse);
         final renewedAccess = _stringOrNull(refreshData['access_token']);
+        if (refreshResponse.statusCode == 401) {
+          await _tokenStore.clear();
+          return null;
+        }
         if (refreshResponse.statusCode < 200 ||
             refreshResponse.statusCode >= 300 ||
             renewedAccess == null) {
-          await _tokenStore.clear();
-          return null;
+          throw const OpointAuthException(
+            'Could not renew the saved Otya ID session. Please retry.',
+            code: 'session_verification_unavailable',
+          );
         }
         accessToken = renewedAccess;
         refreshToken =

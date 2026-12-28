@@ -477,6 +477,40 @@ void main() {
     expect(store.refreshToken, 'saved-refresh');
   });
 
+  for (final status in [403, 429, 503, 200]) {
+    test(
+      'uncertain refresh response ($status) preserves saved tokens',
+      () async {
+        final store = MemoryTokenStore()
+          ..accessToken = 'expired-access'
+          ..refreshToken = 'saved-refresh';
+        final repository = OidAuthRepository(
+          tokenStore: store,
+          client: MockClient((request) async {
+            if (request.url.path == '/v1/auth/verify') {
+              return jsonResponse({'ok': false}, 401);
+            }
+            expect(request.url.path, '/v1/auth/refresh');
+            return jsonResponse({'error': 'temporarily_unavailable'}, status);
+          }),
+        );
+
+        await expectLater(
+          repository.restoreSession(),
+          throwsA(
+            isA<OpointAuthException>().having(
+              (error) => error.code,
+              'code',
+              'session_verification_unavailable',
+            ),
+          ),
+        );
+        expect(store.accessToken, 'expired-access');
+        expect(store.refreshToken, 'saved-refresh');
+      },
+    );
+  }
+
   test('invalid refresh token clears the local session', () async {
     final store = MemoryTokenStore()
       ..accessToken = 'expired-access'
