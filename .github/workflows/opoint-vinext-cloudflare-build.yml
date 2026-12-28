@@ -1,4 +1,4 @@
-name: Atlas Cloudflare Dashboard Build Spike
+name: Atlas Cloudflare Dashboard Build
 
 on:
   push:
@@ -67,8 +67,19 @@ jobs:
       - name: Verify staging isolation and disabled execution flags
         run: node --test cloudflare-api/tests/staging-config-boundary.test.mjs
 
-      - name: Build the dashboard using vinext
-        run: npm run build:vinext
+      - name: Build the dashboard using vinext (staging)
+        run: |
+          npm run build:vinext -- --mode staging
+          test -d .cloudflare/output/v1
+
+      - name: Retain credential-free staging deployment output
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: atlas-dashboard-staging-${{ github.sha }}
+          path: .cloudflare/output/v1/
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 3
 
       - name: Summarize generated configuration without publishing secrets
         if: always()
