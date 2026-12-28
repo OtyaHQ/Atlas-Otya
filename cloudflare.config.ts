@@ -7,6 +7,14 @@ export default defineConfig({
     compatibilityDate: "2026-11-18",
     workersDev: false,
     previewUrls: false,
+    observability: {
+      enabled: true,
+      headSamplingRate: 0.1,
+      redactQueryString: true,
+      logs: { enabled: true, headSamplingRate: 0.1, persist: true, invocationLogs: false },
+      traces: { enabled: true, headSamplingRate: 0.01, persist: true },
+      issues: { enabled: true },
+    },
     assets: {
       htmlHandling: "none",
       notFoundHandling: "none",
