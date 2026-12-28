@@ -1,4 +1,4 @@
-name: Opoint Cloudflare staging API checks
+name: Atlas Cloudflare staging API checks
 
 on:
   push:

@@ -1,4 +1,4 @@
-name: Opoint Dashboard vinext Staging Rehearsal
+name: Atlas Dashboard vinext Staging Rehearsal
 
 on:
   push:
@@ -53,7 +53,7 @@ jobs:
         shell: bash
         run: |
           cd "$RUNNER_TEMP/opoint-vinext-rehearsal"
-          npx --yes vinext init --platform=cloudflare --name=opoint-dashboard-staging --cdn-cache=none --data-cache=none --image-optimization=none
+          npx --yes vinext init --platform=cloudflare --name=atlas-dashboard-staging --cdn-cache=none --data-cache=none --image-optimization=none
 
       - name: Build the isolated dashboard Worker
         shell: bash
@@ -80,7 +80,7 @@ jobs:
           set -euo pipefail
           TARGET="$RUNNER_TEMP/opoint-vinext-rehearsal"
           {
-            echo '## Isolated Opoint dashboard vinext rehearsal'
+            echo '## Isolated Atlas dashboard vinext rehearsal'
             echo
             echo 'The rehearsal builds the isolated dashboard/ app; the root legacy API Worker is outside this project.'
             echo

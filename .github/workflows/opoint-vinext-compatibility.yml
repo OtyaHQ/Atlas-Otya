@@ -1,4 +1,4 @@
-name: OtyaPoint Dashboard Cloudflare Compatibility
+name: Atlas Dashboard Cloudflare Compatibility
 
 on:
   workflow_dispatch:
