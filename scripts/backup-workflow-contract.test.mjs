@@ -59,12 +59,18 @@ test("backup and production deployments share the same concurrency group and per
 test("staging diagnostics require a dedicated token without a production fallback", () => {
   for (const path of ["deploy-opoint-staging.yml", "deploy-opoint-dashboard-staging.yml"]) {
     const staging = readFileSync(new URL("../.github/workflows/" + path, import.meta.url), "utf8")
-    assert.match(staging, /Configure the dedicated CLOUDFLARE_API_TOKEN_STAGING secret/)
+    const dashboard = path === "deploy-opoint-dashboard-staging.yml"
+    const secretName = dashboard ? "CLOUDFLARE_API_TOKEN_STAGING_DASHBOARD" : "CLOUDFLARE_API_TOKEN_STAGING"
+    assert.ok(staging.includes("Configure the dedicated " + secretName + " secret"))
+    if (dashboard) {
+      assert.doesNotMatch(staging, /secrets\.CLOUDFLARE_API_TOKEN_STAGING\s/)
+      assert.doesNotMatch(staging, /d1 migrations/)
+    }
     assert.doesNotMatch(staging, /secrets\.CLOUDFLARE_API_TOKEN\s/);
     const preflight = staging.indexOf("      - name: Verify dedicated staging account token before deployment")
     assert.ok(preflight >= 0)
     const preflightStep = staging.slice(preflight, staging.indexOf("      - name:", preflight + 1))
-    assert.match(preflightStep, /CLOUDFLARE_API_TOKEN_STAGING:\s*\$\{\{ secrets\.CLOUDFLARE_API_TOKEN_STAGING \}\}/)
+    assert.ok(preflightStep.includes("CLOUDFLARE_API_TOKEN_STAGING: ${{ secrets." + secretName + " }}"))
     assert.match(preflightStep, /run: node scripts\/verify-staging-token\.mjs/)
     assert.match(staging, /persist-credentials: false/)
     assert.ok(preflight < staging.indexOf(path === "deploy-opoint-staging.yml" ? "Dry-run the authoritative Opoint staging Worker" : "Require private OID and Atlas API Workers"))
