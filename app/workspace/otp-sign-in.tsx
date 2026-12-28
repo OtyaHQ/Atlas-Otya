@@ -7,6 +7,17 @@ import { signInFeedback } from "./sign-in-feedback";
 
 export default function OtyaOtpSignIn() {
   const appearance = useWorkspaceAppearance();
+  const [sandbox, setSandbox] = useState(false);
+  const [sandboxError, setSandboxError] = useState(false);
+  useEffect(() => {
+    if (window.location.hostname !== "atlas-staging.otya.site") return;
+    setSandbox(true);
+    let cancelled=false;
+    fetch("/api/otyapoint/session",{credentials:"same-origin",cache:"no-store",signal:AbortSignal.timeout(15000)})
+      .then(async response => {const value=await response.json();if(cancelled)return;if(response.ok&&value?.authenticated===true&&value?.sandbox===true)window.location.replace("/workspace");else setSandboxError(true);})
+      .catch(()=>{if(!cancelled)setSandboxError(true);});
+    return ()=>{cancelled=true;};
+  },[]);
   const [email, setEmail] = useState("");
   const [code, setCode] = useState("");
   const [totpCode, setTotpCode] = useState("");
@@ -101,6 +112,7 @@ export default function OtyaOtpSignIn() {
     }
   }
 
+  if (sandbox) return <main className="opoint-workspace-theme" data-appearance={appearance} style={page}><section className="opoint-auth-card" style={card}><div style={brandRow}><img src="/otya-master-icon.png" alt="" width={42} height={42}/><div><div style={brand}>Atlas</div><div style={subtitle}>SANDBOX — TEST DATA ONLY</div></div></div><h1 style={heading}>{sandboxError ? "Sandbox access unavailable" : "Checking your secure access"}</h1><p style={muted}>{sandboxError ? "Your Cloudflare Access session could not be connected to the isolated Atlas workspace. Try again or sign out of Access." : "Connecting your approved owner session to the test company."}</p>{sandboxError && <><button type="button" onClick={()=>window.location.reload()} style={primaryButton}>Try again</button><p><a href="/cdn-cgi/access/logout">Sign out of Access</a></p></>}</section></main>;
   return (
     <main className="opoint-workspace-theme" data-appearance={appearance} style={page}>
       <section className="opoint-auth-card" style={card}>

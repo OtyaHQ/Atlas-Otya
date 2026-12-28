@@ -27,6 +27,7 @@ export type OtyaSession = {
   identity: AuthIdentity;
   memberships: JsonRecord[];
   ownerBootstrapAllowed?: boolean;
+  sandbox?: boolean;
   accessToken: string;
   refreshToken: string;
   cookieHeaders: Headers;
@@ -165,9 +166,41 @@ async function refreshAccessToken(
   return parseRefreshResponse(response);
 }
 
+export function isAtlasSandboxHost(request: Request): boolean {
+  try { const url = new URL(request.url); return url.protocol === "https:" && url.hostname === "atlas-staging.otya.site" && !url.port; }
+  catch { return false; }
+}
+
+// An Access assertion is forwarded only on the exact sandbox hostname and only
+// to the staging Atlas service binding. It is never an OID token or browser cookie.
+async function getSandboxSession(request: Request, binding: ServiceBinding, cookieHeaders: Headers): Promise<SessionLookup> {
+  const assertion = request.headers.get("cf-access-jwt-assertion") || "";
+  if (!assertion || assertion.length > 8192) return { authenticated: false, cookieHeaders };
+  try {
+    const response = await binding.fetch(new Request("https://opoint/v1/me", {
+      method: "GET", headers: { authorization: `Bearer ${assertion}`, accept: "application/json" },
+      signal: AbortSignal.timeout(IDENTITY_TIMEOUT_MS),
+    }));
+    if ([401,403].includes(response.status)) return {authenticated:false,cookieHeaders};
+    if (!response.ok) return {error:"sandbox_unavailable",status:503,cookieHeaders};
+    const body = await readJson(response);
+    const data = body.data as JsonRecord | undefined;
+    if(data?.userId !== "synthetic-owner" || data.email !== "owner@local.invalid" ||
+       !Array.isArray(data.memberships) || data.memberships.length !== 1 ||
+       data.memberships[0]?.company_slug !== "otya-sandbox" || data.memberships[0]?.role_key !== "OWNER" ||
+       data.memberships[0]?.status !== "ACTIVE") return {error:"sandbox_identity_invalid",status:503,cookieHeaders};
+    return {authenticated:true,session:{identity:{userId:"synthetic-owner",email:"owner@local.invalid",emailVerified:true},
+      memberships:data.memberships as JsonRecord[],sandbox:true,ownerBootstrapAllowed:false,accessToken:assertion,refreshToken:"",cookieHeaders}};
+  } catch {return {error:"sandbox_unavailable",status:503,cookieHeaders};}
+}
+
 export async function getOtyaSession(request: Request): Promise<SessionLookup> {
   const cookieHeaders = new Headers();
   const bindings = await getOtyaWorkerBindings();
+  if (isAtlasSandboxHost(request)) {
+    if (!bindings?.OPOINT_API?.fetch) return {error:"sandbox_unavailable",status:503,cookieHeaders};
+    return getSandboxSession(request,bindings.OPOINT_API,cookieHeaders);
+  }
   if (!bindings?.OTYA_ID?.fetch || !bindings?.OPOINT_API?.fetch) {
     return { error: "cloudflare_service_bindings_unavailable", status: 503, cookieHeaders };
   }

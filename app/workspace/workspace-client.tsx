@@ -21,7 +21,7 @@ type Membership = {
   status?: string;
   company_status?: string;
 };
-type Session = { user: { userId: string; email: string; emailVerified: boolean }; memberships: Membership[];  };
+type Session = { user: { userId: string; email: string; emailVerified: boolean }; memberships: Membership[]; sandbox?: boolean;  };
 type Branch = { id: string; name: string; district?: string | null; town_council?: string | null };
 type Staff = { membership_id: string; display_name: string; email: string; role_key: string; membership_status: string; branch_name?: string | null };
 type Invitation = { id: string; email: string; display_name: string; role_key: string; status: string; delivery_status: string; expires_at: string; branch_name?: string | null };
@@ -169,13 +169,13 @@ export default function OtyaWorkspace() {
     let cancelled = false;
     (async () => {
       try {
-        const result = await api<{ authenticated: boolean; user?: Session["user"]; memberships?: Membership[];  }>("/api/otyapoint/session");
+        const result = await api<{ authenticated: boolean; user?: Session["user"]; memberships?: Membership[]; sandbox?: boolean;  }>("/api/otyapoint/session");
         if (!result.authenticated || !result.user) {
           window.location.replace("/workspace/sign-in");
           return;
         }
         if (cancelled) return;
-        const nextSession = { user: result.user, memberships: result.memberships || [] };
+        const nextSession = { user: result.user, memberships: result.memberships || [], sandbox: result.sandbox === true };
         setSession(nextSession);
         const first = nextSession.memberships[0];
         if (first?.company_id) setCompanyId(first.company_id);
@@ -395,6 +395,7 @@ export default function OtyaWorkspace() {
   }
 
   async function logout() {
+    if (session?.sandbox) { window.location.assign("/cdn-cgi/access/logout"); return; }
     try {
       await api("/api/otyapoint/logout", { method: "POST", body: "{}" });
     } finally {
@@ -408,7 +409,7 @@ export default function OtyaWorkspace() {
   return (
     <main className="opoint-workspace-theme" data-appearance={appearance} style={page}>
       <header className="opoint-workspace-header" style={topbar}>
-        <div style={brandRow}><img src="/otya-master-icon.png" alt="" width={42} height={42} className="opoint-workspace-brand-mark"/><div><strong>Atlas</strong><div style={smallMuted}>BUSINESS WORKSPACE</div></div></div>
+        <div style={brandRow}><img src="/otya-master-icon.png" alt="" width={42} height={42} className="opoint-workspace-brand-mark"/><div><strong>Atlas</strong><div style={smallMuted}>{session.sandbox ? "SANDBOX — TEST DATA ONLY" : "BUSINESS WORKSPACE"}</div></div></div>
         <div className="opoint-workspace-account" style={account}>
           <WorkspaceAppearanceControl/>
           <span style={smallMuted}>{session.user.email}</span>

@@ -1,9 +1,10 @@
 import worker from "./index.mjs";
+import { verifySandboxAccess } from "./sandbox-access.mjs";
 import { handleQuicktellerStagingWebhook } from "./quickteller-webhook.mjs";
 
 // The normal acceptance surface remains narrow. The explicit company sandbox
 // permits synthetic management exercises only, using the same Atlas authorization.
-const SANDBOX_READ = new Set(["/v1/me","/v1/me/pending-memberships","/v1/me/work-assignments","/v1/branches","/v1/products","/v1/overview","/v1/customers","/v1/suppliers","/v1/categories","/v1/stock","/v1/sales","/v1/cash/accounts","/v1/cash/sessions","/v1/purchases","/v1/expenses","/v1/reconciliation","/v1/ledger/entries","/v1/payment-intents","/v1/agency/operations","/v1/billers","/v1/integrations","/v1/staff","/v1/staff/work-assignments"]);
+const SANDBOX_READ = new Set(["/v1/me","/v1/me/pending-memberships","/v1/me/work-assignments","/v1/branches","/v1/products","/v1/overview","/v1/customers","/v1/suppliers","/v1/categories","/v1/stock","/v1/sales","/v1/cash/accounts","/v1/cash/sessions","/v1/purchases","/v1/expenses","/v1/reconciliation","/v1/ledger/entries","/v1/payment-intents","/v1/agency/operations","/v1/billers","/v1/integrations","/v1/staff","/v1/staff/work-assignments","/v1/staff/invitations","/v1/governance/activation-readiness","/v1/governance/legal-profile","/v1/finance/overview","/v1/finance/records","/v1/retail/purchase-lookup"]);
 const SANDBOX_WRITE = new Set(["/v1/branches","/v1/products","/v1/retail/collection-quote","/v1/cash/accounts","/v1/cash/sessions","/v1/stock/opening","/v1/sales"]);
 const UN_SCOPED = new Set(["/v1/me","/v1/me/pending-memberships","/v1/me/work-assignments","/v1/capabilities"]);
 const reject = (error,status) => Response.json({error},{status,headers:{"cache-control":"private, no-store","x-content-type-options":"nosniff"}});
@@ -21,7 +22,8 @@ async function sandboxReady(env) {
 export default {
   async fetch(request, env) {
     const sandbox = env.STAGING_OPERATIONS_REHEARSAL_ENABLED === "true";
-    if (env.ENVIRONMENT !== "staging" ||
+    const accessLogin = env.ATLAS_SANDBOX_ACCESS_ENABLED === "true";
+    if (env.ENVIRONMENT !== "staging" || (accessLogin && !sandbox) ||
         ["PAYMENT_EXECUTION_ENABLED", "PROVIDER_EXECUTION_ENABLED", "AI_ENABLED",
          "PHONE_VERIFICATION_ENABLED", "ACCOUNT_EVENT_EMAIL_ENABLED"]
           .some(name => env[name] !== "false") ||
@@ -59,6 +61,12 @@ export default {
         async fetch(upstream) {
           if (upstream.method !== "GET" || new URL(upstream.url).pathname !== "/auth/verify") {
             return reject("staging_identity_route_not_enabled", 403);
+          }
+          if (accessLogin) {
+            const bearer = upstream.headers.get("authorization") || "";
+            if (!bearer.startsWith("Bearer ") || !await verifySandboxAccess(bearer.slice(7), env)) return reject("sandbox_identity_required",403);
+            // Explicitly approved Access owner maps to the fixed fictional fixture; no production identity or JWT is issued.
+            return Response.json({ok:true,user_id:"synthetic-owner",email:"owner@local.invalid",email_verified:true});
           }
           const headers = new Headers(upstream.headers);
           headers.set("x-oid-staging-token", env.OID_STAGING_ACCESS_TOKEN);

@@ -2,6 +2,7 @@ import {
   appendSessionCookies,
   getOtyaWorkerBindings,
   hasSameOrigin,
+  isAtlasSandboxHost,
   jsonResponse,
   readJsonBody,
 } from "@/lib/server/otya-runtime";
@@ -9,6 +10,7 @@ import {
 export const dynamic = "force-dynamic";
 
 export async function POST(request: Request): Promise<Response> {
+  if (isAtlasSandboxHost(request)) return jsonResponse({ error: "sandbox_access_required" }, 409);
   if (!hasSameOrigin(request)) {
     return jsonResponse({ error: "same_origin_required" }, 403);
   }
