@@ -2,7 +2,7 @@
 
 **Business operations, retail and financial services — by Otya.**
 
-Atlas is the private business workspace in the Otya ecosystem. It brings retail operations, inventory, cash management, external agency recordkeeping, bill-service reconciliation, staff operations and financial reporting into Atlas Web, the secure private staff and management website.
+Atlas is the private, web-only business management dashboard in the Otya ecosystem. There is no current Atlas Android application. It brings retail operations, inventory, cash management, external agency recordkeeping, bill-service reconciliation, staff operations and financial reporting into one secure, responsive staff and management dashboard.
 
 Atlas is a private workspace within the single Otya brand. Otya Holdings Limited is the intended parent entity; do not present it as incorporated until registration is complete. Existing technical identifiers remain in place for compatibility.
 
@@ -12,7 +12,7 @@ See [Otya brand usage](docs/BRANDING.md) for the approved shared master artwork,
 
 ## Company-only deployment
 
-Atlas and its browser implementation are private software for Otya's own operations. They use OID identity, the OEnd gateway, the private Atlas API and the existing Cloudflare resources. There is no customer-hosted distribution, multi-company signup or standalone customer installation in scope. Otya Client is the separate customer application maintained in OEnd; the public Otya website is for information and verified downloads; the retired media application remains supported through the legacy recovery channel. See the [canonical Otya architecture index](https://github.com/OtyaHQ/OEnd/blob/main/docs/architecture/README.md).
+Atlas and its browser implementation are private software for Otya's own operations. They use OID identity, the OEnd gateway, the private Atlas API and the existing Cloudflare resources. There is no customer-hosted distribution, multi-company signup or standalone customer installation in scope. Otya Client is the separate Android-only customer application maintained in OEnd, with no customer website; the public Otya website is for information and verified downloads only; the retired media application remains supported through the legacy recovery channel. See the [canonical Otya architecture index](https://github.com/OtyaHQ/OEnd/blob/main/docs/architecture/README.md).
 
 Atlas owns company membership, branch permissions, retail, inventory and financial records. Atlas Web (historical implementation name OWeb) is the authenticated browser channel for Atlas and never accesses the company database directly. Authorized staff join by invitation; only the separately authorized founder can perform one-time provisioning of an empty installation. Keep existing product data and runtime boundaries intact.
 
@@ -25,7 +25,7 @@ Atlas owns company membership, branch permissions, retail, inventory and financi
 - Shop cash, customer collections and provider float are separate records.
 - Business data is company-scoped and never shared with retired media systems.
 - The browser workspace should remain useful on unstable networks, but offline drafts are not treated as settled financial transactions.
-- Configuration is managed by secure backend controls; native capabilities and security fixes still require an app update.
+- Configuration is managed by secure backend controls; dashboard security fixes require a verified web deployment.
 
 ## Product scope
 
@@ -47,7 +47,7 @@ Provider integrations are independent and must not be conflated: Quickteller Bus
 ## Application entry points
 
 - Corporate website: https://otya.site
-- Atlas company workspace: private; no currently verified phone-accessible deployment. See [phone acceptance gates](docs/PHONE_ACCEPTANCE.md). Do not distribute the historical Opoint URL as a working staff site.
+- Atlas sandbox: https://atlas-staging.otya.site — deployed, owner-restricted entry page; dashboard sign-in and write acceptance remain outstanding. See [sandbox acceptance](docs/ATLAS_SANDBOX.md) and [phone acceptance gates](docs/PHONE_ACCEPTANCE.md). No production staff URL is declared operational.
 - API gateway: https://api.otya.site/v1/opoint
 
 Atlas is a company workspace. A person may have an Otya ID without having access to a company. OID authenticates the person; Atlas separately checks active company membership, branch access, role and financial permissions. Staff use OID-backed authentication and Atlas membership checks; a Cloudflare account is not an authorization requirement.
@@ -93,7 +93,7 @@ See the [Otya Standard](https://github.com/OtyaHQ/OEnd/blob/main/docs/architectu
 - Require an idempotency key for every money-moving request and provider event.
 - Verify webhook signatures before processing and de-duplicate by provider event ID.
 - A timeout is not a failure. Keep the state pending/unknown and query the provider before retrying.
-- A notification is never proof of payment completion. The app fetches the authoritative state from Atlas.
+- A notification is never proof of payment completion. The dashboard fetches the authoritative state from Atlas.
 - Apply company and branch scope on the server on every tenant-owned query.
 - Keep sandbox and production credentials, URLs, queues and provider configurations separate.
 
@@ -106,20 +106,20 @@ No live customer money movement is authorised by this repository. Use synthetic 
 ## Repository layout
 
 - `cloudflare-api/` — existing API code under audit and rebuild.
-- `apps/client/` — one Flutter project for Android and Web.
+- `apps/client/` — historical Flutter staff prototype; not an active Atlas or Otya Client release target.
 - `docs/` — architecture, provider contracts, security and operational runbooks.
 - `foundation/` — clean schema and migration baseline, developed separately from legacy migrations.
 
 ## Engineering release gates
 
-A release must pass schema/migration validation, API and authorization tests, financial invariant tests, provider sandbox scenarios, webhook replay and signature tests, failure/retry tests, Flutter Android/Web analysis and build checks, dependency/security scans, backup/restore evidence and a reviewed deployment plan.
+A release must pass schema/migration validation, API and authorization tests, financial invariant tests, provider sandbox scenarios, webhook replay and signature tests, failure/retry tests, canonical web dashboard analysis and build checks; historical staff prototype regression checks are not release targets, dependency/security scans, backup/restore evidence and a reviewed deployment plan.
 
 See [Architecture](docs/ARCHITECTURE.md), [Firebase setup](docs/FIREBASE_SETUP.md) and [Security](SECURITY.md).
 
 
 ## Offline operation
 
-Atlas is for Otya's own company only. Android and OWeb use the existing Atlas API, OID and company membership boundary. On unreliable networks, encrypted, expiring retail drafts may be queued for authorised server reconciliation; a draft is not a finished sale, journal entry, payment, or provider-confirmed operation. Never execute provider transactions offline. Company-owned server recovery rehearsals are in scope; customer-hosted distribution, bypassing authoritative OID, and public company signup remain outside scope.
+Atlas is for Otya's own company only. The browser dashboard uses the existing Atlas API, OID and company membership boundary. On unreliable networks, encrypted, expiring retail drafts may be queued for authorised server reconciliation; a draft is not a finished sale, journal entry, payment, or provider-confirmed operation. Never execute provider transactions offline. Company-owned server recovery rehearsals are in scope; customer-hosted distribution, bypassing authoritative OID, and public company signup remain outside scope.
 
 ## Company-owned server rehearsal
 
