@@ -15,6 +15,7 @@ import {
   handleStaffMembershipStatusManagement,
   dispatchOpointStaffAccountOutbox,
 } from "./staff-invitations.mjs";
+import { atlasCapabilities } from "./capabilities.mjs";
 import { handleRetailWriteRoutes } from "./retail-operations.mjs";
 import { PURCHASE_LOOKUP_SQL, normalizePurchaseReference, projectPurchaseLookup } from "./purchase-lookup.mjs";
 import { projectRetailSaleHistory } from "./retail-collection.mjs";
@@ -691,23 +692,7 @@ async function handle(request, env) {
   }
 
   if (request.method === "GET" && url.pathname === "/v1/capabilities") {
-    return json({
-      product: "Opoint",
-      paymentsEnabled: false,
-      providerExecutionEnabled: false,
-      aiAssistantEnabled: false,
-      phoneVerificationEnabled: env.PHONE_VERIFICATION_ENABLED === "true",
-      salesPostingEnabled: true,
-      journalPostingEnabled: true,
-      cashMovementEnabled: true,
-      openingStockEnabled: true,
-      agencyOperationsEnabled: false,
-      billPaymentsEnabled: false,
-      airtimeAndDataEnabled: false,
-      efrisSubmissionEnabled: false,
-      notice: "Financial provider execution remains disabled pending security, provider and compliance release gates.",
-      requestId,
-    }, 200, requestId);
+    return json(atlasCapabilities(env, requestId), 200, requestId);
   }
 
   if (request.method === "OPTIONS") return json({ error: "method_not_allowed", requestId }, 405, requestId);
