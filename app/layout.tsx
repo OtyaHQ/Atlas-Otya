@@ -4,7 +4,8 @@ import "./globals.css";
 export const metadata: Metadata = {
   title: "Atlas Web — Staff Management",
   description: "Private Otya workspace. Retail and mobile-money agency operations, with clear financial separation.",
-  applicationName: "Atlas Web",
+  applicationName: "Atlas",
+  icons: { icon: { url: "/otya-master-icon.png", type: "image/png" }, apple: "/otya-master-icon.png" },
 };
 
 export const viewport: Viewport = {
