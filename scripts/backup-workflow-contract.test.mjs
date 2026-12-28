@@ -67,7 +67,7 @@ test("staging diagnostics require a dedicated token without a production fallbac
     assert.match(preflightStep, /CLOUDFLARE_API_TOKEN_STAGING:\s*\$\{\{ secrets\.CLOUDFLARE_API_TOKEN_STAGING \}\}/)
     assert.match(preflightStep, /run: node scripts\/verify-staging-token\.mjs/)
     assert.match(staging, /persist-credentials: false/)
-    assert.ok(preflight < staging.indexOf(path === "deploy-opoint-staging.yml" ? "Dry-run the authoritative Opoint staging Worker" : "Require private Otya ID and OtyaPoint API Workers"))
+    assert.ok(preflight < staging.indexOf(path === "deploy-opoint-staging.yml" ? "Dry-run the authoritative Opoint staging Worker" : "Require private OID and Atlas API Workers"))
 
   }
 })
