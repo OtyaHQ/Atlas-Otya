@@ -15,7 +15,7 @@ export default defineConfig({
     env: {
       ASSETS: bindings.assets(),
       OID: bindings.worker({ worker: "oid-staging" }),
-      OPOINT_API: bindings.worker({ worker: "opoint-api-staging" }),
+      OPOINT_API: bindings.worker({ worker: "atlas-api-staging" }),
     },
   }),
 });

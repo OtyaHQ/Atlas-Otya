@@ -1,4 +1,4 @@
-name: Backup OtyaPoint D1 to private R2
+name: Backup Atlas D1 to private R2
 
 on:
   workflow_dispatch:

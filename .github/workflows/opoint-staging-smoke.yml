@@ -17,11 +17,11 @@ jobs:
           test -n "$CLOUDFLARE_ACCOUNT_ID"
           test -n "$CLOUDFLARE_API_TOKEN_STAGING"
           api="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts"
-          for worker in oid-staging opoint-api-staging; do
+          for worker in oid-staging atlas-api-staging; do
             curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN_STAGING" "$api/$worker/subdomain" |
               jq -e '.success == true and .result.enabled == false and .result.previews_enabled == false' >/dev/null
           done
-          curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN_STAGING" "$api/opoint-api-staging/settings" |
+          curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN_STAGING" "$api/atlas-api-staging/settings" |
             jq -e '.success == true and
               (.result.bindings | any(.name == "OID" and .type == "service" and .service == "oid-staging")) and
               (.result.bindings | any(.name == "DB" and .type == "d1" and .id == "2c2d9012-9062-49c2-aac3-119aeb782b6a")) and

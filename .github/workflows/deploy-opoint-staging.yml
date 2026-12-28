@@ -1,4 +1,4 @@
-name: Deploy isolated Opoint staging API
+name: Deploy isolated Atlas staging API
 
 on:
   workflow_dispatch:
@@ -12,7 +12,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: opoint-api-staging
+  group: atlas-api-staging
   cancel-in-progress: false
 
 jobs:
@@ -116,12 +116,12 @@ jobs:
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID || secrets.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN_STAGING: ${{ secrets.CLOUDFLARE_API_TOKEN_STAGING }}
-          SETTINGS_FILE: ${{ runner.temp }}/opoint-api-staging-settings.json
+          SETTINGS_FILE: ${{ runner.temp }}/atlas-api-staging-settings.json
         run: |
           set -euo pipefail
           curl --fail --silent --show-error \
             -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN_STAGING" \
-            "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/opoint-api-staging/settings" \
+            "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/atlas-api-staging/settings" \
             -o "$SETTINGS_FILE"
           node - "$SETTINGS_FILE" <<'NODE'
           const fs = require('node:fs');
@@ -152,6 +152,6 @@ jobs:
           set -euo pipefail
           curl --fail --silent --show-error \
             -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN_STAGING" \
-            "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/opoint-api-staging/subdomain" \
+            "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/atlas-api-staging/subdomain" \
             | jq -e '.success == true and .result.enabled == false and .result.previews_enabled == false' >/dev/null
           echo "The Opoint API staging Worker has no public workers.dev or preview URL."

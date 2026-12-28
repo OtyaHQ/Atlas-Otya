@@ -1,4 +1,4 @@
-name = "opoint-api-staging"
+name = "atlas-api-staging"
 main = "backend/src/staging-entrypoint.mjs"
 compatibility_date = "2026-11-11"
 # The dashboard reaches this API only through a Cloudflare service binding.

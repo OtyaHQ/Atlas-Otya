@@ -7,7 +7,7 @@
 
 ## Verified foundation
 
-- Product-owned Worker: `opoint-api-staging`.
+- Product-owned Worker: `atlas-api-staging`.
 - Product-owned D1: `opoint-staging-db`.
 - Product-owned private R2 bucket: `opoint-private-documents`.
 - D1 catalogue: 44 application tables, 19 indexes, 9 integrity triggers and 1 journal-balance view.

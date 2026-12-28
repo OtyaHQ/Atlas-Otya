@@ -1,10 +1,10 @@
-# Opoint staging backend
+# Atlas staging backend
 
 This is the new product-owned backend package. It is deliberately separate from the legacy API in cloudflare-api/ and its old database binding.
 
 ## Resource boundary
 
-- Worker: opoint-api-staging
+- Worker: atlas-api-staging
 - D1: opoint-staging-db
 - Identity: the Otya ID service through a server-side service binding
 - Payments/provider writes: disabled
@@ -14,7 +14,7 @@ This is the new product-owned backend package. It is deliberately separate from 
 
 - GET /health — required D1 schema, migration and financial-guard readiness.
 - GET /v1/capabilities — explicitly reports financial/provider execution as disabled.
-- GET /v1/me — verified Otya ID and active Opoint company memberships.
+- GET /v1/me — verified Otya ID and active Atlas company memberships.
 - POST /v1/companies — idempotent company onboarding; creates an owner, main branch, inventory location, default ledger accounts and cash drawer.
 - GET/POST /v1/products — company-authorized product catalogue.
 - GET /v1/overview — company-scoped read-only business summary.
@@ -41,13 +41,13 @@ Do not use the legacy wrangler.toml for this new backend. It still points to the
 
 ## Deployment verification
 
-- Staging API root: https://opoint-api-staging.petersmartlink.workers.dev
-- Health endpoint: https://opoint-api-staging.petersmartlink.workers.dev/health
+- Private service binding only; no public workers.dev or preview hostname.
+- `/health` is internal; use the approved staging smoke workflow.
 - Isolated staging database: opoint-staging-db
-- Identity binding: Otya ID service binding; company membership is resolved within Opoint.
+- Identity binding: Otya ID service binding; company membership is resolved within Atlas.
 - Financial execution: disabled.
 
-The live staging smoke workflow passed, including database/schema readiness, the disabled financial capability contract and rejection of unauthenticated access: https://github.com/OtyaHQ/OPoint/actions/runs/43074333179
+A historical staging smoke workflow passed, including database/schema readiness, the disabled financial capability contract and rejection of unauthenticated access: https://github.com/OtyaHQ/OPoint/actions/runs/43074333179
 
 The reproducible schema-only bootstrap is backend/schema/bootstrap.sql. Its validation is backend/test/verify_schema.py. It was exported from staging without application rows or Cloudflare-managed system tables. Apply only to a new empty Opoint D1 database; existing environments require forward-only migrations.
 
@@ -62,4 +62,4 @@ After company membership is verified, the Worker exposes branch-scoped read APIs
 
 Access is role-scoped. Customer phone/email are masked for normal counter roles, tax identifiers are restricted to owner/admin/accounting/auditor roles, and product cost is hidden from counter/agent roles. These routes are read-only.
 
-Opoint Assistant is disabled at the backend capability layer until its isolated agent, read-tool allowlist, tenant-isolation tests, budget and approval gates are implemented. Sales posting, journal posting, cash movement and all provider execution remain disabled.
+Atlas Assistant is disabled at the backend capability layer until its isolated agent, read-tool allowlist, tenant-isolation tests, budget and approval gates are implemented. Sales posting, journal posting, cash movement and all provider execution remain disabled.
