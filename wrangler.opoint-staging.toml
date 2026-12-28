@@ -5,7 +5,10 @@ compatibility_date = "2026-11-11"
 # Do not expose a public workers.dev endpoint or custom domain.
 workers_dev = false
 preview_urls = false
-keep_vars = false
+# Preserve the approved, account-specific Access audience/issuer and sandbox fixture
+# variables configured on this existing private Worker. Never put them in source.
+# Explicit safety switches below take precedence over dashboard values.
+keep_vars = true
 
 [vars]
 ENVIRONMENT = "staging"
@@ -16,6 +19,9 @@ AI_ENABLED = "false"
 PHONE_VERIFICATION_ENABLED = "false"
 ACCOUNT_EVENT_EMAIL_ENABLED = "false"
 QUICKTELLER_WEBHOOK_MONITORING_ENABLED = "false"
+CLIENT_AUTOMATIC_RECEIPTS_ENABLED = "false"
+CLIENT_RECEIPT_HISTORY_ENABLED = "false"
+AGENCY_RECORDING_ENABLED = "false"
 
 [observability]
 enabled = true
