@@ -1,7 +1,5 @@
-import { requireStaff } from "@/lib/auth";
-import Dashboard from "./dashboard";
+import { redirect } from "next/navigation";
 
-export default async function HomePage() {
-  const staff = await requireStaff();
-  return <Dashboard role={staff.role} displayName={staff.displayName} agentId={staff.agentId} />;
+export default function HomePage() {
+  redirect("/workspace");
 }

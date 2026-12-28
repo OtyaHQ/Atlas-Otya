@@ -8,7 +8,7 @@ const read = path => readFileSync(new URL('../' + path, import.meta.url), 'utf8'
 test('Atlas uses the exact shared Otya artwork and approved palette', () => {
   const dashboard = read('app/dashboard.tsx')
   const layout = read('app/layout.tsx')
-  const login = read('app/login/page.tsx')
+  const login = read('app/workspace/otp-sign-in.tsx')
   const inventory = read('app/inventory/page.tsx')
   const css = read('app/globals.css')
 
@@ -19,7 +19,10 @@ test('Atlas uses the exact shared Otya artwork and approved palette', () => {
   assert.match(layout, /Atlas Web — Staff Management/)
   assert.match(layout, /themeColor: "#08265C"/)
   assert.match(login, /Atlas/)
-  assert.match(login, /Business operations/)
+  assert.match(login, /BUSINESS WORKSPACE/)
+  assert.match(login, /src="\/otya-master-icon\.png"/)
+  assert.match(layout, /icons:.*otya-master-icon\.png/)
+  assert.doesNotMatch(login, /type="password"/)
   assert.match(inventory, /Atlas · Retail operations/)
   assert.match(css, /--accent:#00bdeb/)
   assert.match(css, /--purple:#1677ff/)

@@ -3,6 +3,12 @@ import { NextResponse, type NextRequest } from "next/server";
 
 export async function middleware(request: NextRequest) {
   const pathname = request.nextUrl.pathname;
+  // The public entry for the private Atlas dashboard is the OID workspace.
+  // Never forward a legacy password form or its query string to the new entry.
+  if (pathname === "/" || pathname === "/login") {
+    const target = new URL(pathname === "/" ? "/workspace" : "/workspace/sign-in", request.url);
+    return NextResponse.redirect(target, 303);
+  }
   const isOtyaWorkspace = pathname === "/workspace" || pathname.startsWith("/workspace/");
   const isOtyaApi = pathname === "/api/otyapoint" || pathname.startsWith("/api/otyapoint/");
   // Otya ID sessions are verified by server-only BFF routes; legacy pages remain on Supabase.
