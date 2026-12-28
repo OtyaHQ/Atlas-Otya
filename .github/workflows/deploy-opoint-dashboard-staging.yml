@@ -1,10 +1,10 @@
-name: Deploy private OtyaPoint staging dashboard
+name: Deploy private Atlas staging dashboard
 
 on:
   workflow_dispatch:
     inputs:
       confirm:
-        description: "Type DEPLOY-STAGING to deploy the private OtyaPoint dashboard Worker"
+        description: "Type DEPLOY-STAGING to deploy the private Atlas dashboard Worker"
         required: true
         type: string
 
@@ -58,7 +58,7 @@ jobs:
           CLOUDFLARE_API_TOKEN_STAGING: ${{ secrets.CLOUDFLARE_API_TOKEN_STAGING }}
         run: node scripts/verify-staging-token.mjs
 
-      - name: Require private Otya ID and OtyaPoint API Workers
+      - name: Require private OID and Atlas API Workers
         shell: bash
         env:
           CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_STAGING }}
@@ -112,4 +112,4 @@ jobs:
         run: |
           set -euo pipefail
           curl --fail --silent --show-error             -H "Authorization: Bearer $CF_TOKEN"             "https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT_ID/workers/scripts/opoint-dashboard-staging/subdomain"             | jq -e '.success == true and .result.enabled == false and .result.previews_enabled == false' >/dev/null
-          echo "Private staging dashboard deployed; no public URL or custom domain has been attached."
+          echo "Private staging dashboard deployed; workers.dev and previews remain disabled. Verify owner-only custom-domain Access separately."
