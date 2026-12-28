@@ -96,7 +96,7 @@ export function assessFullRetailCollection({sale, intent, profile, evidence} = {
 // Preserve the accounting values in private ledger/sale records.
 export function projectCashSaleReceipt(data) {
   if (!data || typeof data !== "object" || Array.isArray(data)) throw new Error("invalid_receipt_projection");
-  const fields = ["id","receiptNumber","status","currency","subtotalAmount","discountAmount","taxAmount","totalAmount","cashSessionId"];
+  const fields = ["id","receiptNumber","issuedReceiptId","status","currency","subtotalAmount","discountAmount","taxAmount","totalAmount","cashSessionId"];
   return Object.fromEntries(fields.filter(key=>Object.hasOwn(data,key)).map(key=>[key,data[key]]));
 }
 
