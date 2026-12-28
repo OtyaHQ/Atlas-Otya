@@ -39,4 +39,6 @@ These tables do not initiate Airtel, MTN, InterSwitch or Quickteller transaction
 
 ## Current implementation boundary
 
-Migrations 0005 and 0006 add the database foundation and integrity triggers. The parser is a pure helper with synthetic contract tests. HTTP capture, file upload, human review, statement import, receipt issuance UI/API, retention/void workflows and end-to-end staging acceptance remain to be implemented.
+Migrations 0005 and 0006 add the database foundation and integrity triggers. The parser is a pure helper with synthetic contract tests. HTTP capture, file upload, human review, statement import, agency receipt issuance UI/API, customer receipt access, retention/void workflows and end-to-end staging acceptance remain to be implemented.
+
+Completed retail cash sales issue the immutable receipt and issuance event atomically with payment allocation, stock, journal, and idempotency. Receipt numbers are references, not credentials. Customer account-linked delivery remains a separate, verified OID and Atlas integration gate. No provider execution or claim codes are introduced.
