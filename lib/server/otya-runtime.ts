@@ -174,8 +174,18 @@ export function isAtlasSandboxHost(request: Request): boolean {
 // An Access assertion is forwarded only on the exact sandbox hostname and only
 // to the staging Atlas service binding. It is never an OID token or browser cookie.
 async function getSandboxSession(request: Request, binding: ServiceBinding, cookieHeaders: Headers): Promise<SessionLookup> {
-  const assertion = request.headers.get("cf-access-jwt-assertion") || "";
-  if (!assertion || assertion.length > 8192) return { authenticated: false, cookieHeaders };
+  // Access may deliver the application JWT as a header or as its host cookie.
+  // Only the private Atlas backend authenticates it (signature, audience,
+  // issuer, approved identity). A cookie is never accepted as proof by itself.
+  const headerAssertion = request.headers.get("cf-access-jwt-assertion") || "";
+  let assertion = headerAssertion;
+  if (!assertion) {
+    const cookieParts = (request.headers.get("cookie") || "").split(";").filter(part => part.trim().startsWith("CF_Authorization="));
+    if (cookieParts.length !== 1) return { authenticated: false, cookieHeaders };
+    assertion = readCookie(request, "CF_Authorization");
+    if (!/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(assertion)) return { authenticated: false, cookieHeaders };
+  }
+  if (assertion.length > 8185) return { authenticated: false, cookieHeaders };
   try {
     const response = await binding.fetch(new Request("https://opoint/v1/me", {
       method: "GET", headers: { authorization: `Bearer ${assertion}`, accept: "application/json" },

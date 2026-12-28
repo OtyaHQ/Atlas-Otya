@@ -242,3 +242,34 @@ test("sandbox host uses only the private Atlas binding, requires an assertion, a
     assert.equal((await getOtyaSession(new Request("https://atlas-staging.otya.site/workspace",{headers:{"cf-access-jwt-assertion":"synthetic-assertion"}}))).status,503);
   }finally{company=previous;calls.length=0;}
 });
+
+
+test("sandbox may forward a unique Access application cookie to private verification only", async () => {
+  const previous = company;
+  const binding = globalThis.__opointTestBindings.OPOINT_API;
+  const original = binding.fetch;
+  const forwarded = [];
+  const token = "test.header.signature";
+  const request = (headers, host = "atlas-staging.otya.site") => new Request("https://" + host + "/workspace", { headers });
+  company = { data: { userId: "synthetic-owner", email: "owner@local.invalid", memberships: [{ company_id: "synthetic-company", company_slug: "otya-sandbox", role_key: "OWNER", status: "ACTIVE" }] } };
+  binding.fetch = async req => { forwarded.push(req.headers.get("authorization")); return original(req); };
+  try {
+    const accepted = await getOtyaSession(request({ cookie: "CF_Authorization=" + token }));
+    assert.equal(accepted.authenticated, true);
+    assert.equal(accepted.session.sandbox, true);
+    assert.equal(accepted.session.cookieHeaders.get("set-cookie"), null);
+    assert.deepEqual(forwarded, ["Bearer " + token]);
+    for (const cookie of ["CF_Authorization=bad", "CF_Authorization=" + token + "; CF_Authorization=" + token, "CF_Authorization=%", ACCESS_COOKIE + "=" + token]) {
+      assert.equal((await getOtyaSession(request({ cookie }))).authenticated, false);
+    }
+    assert.equal(forwarded.length, 1);
+    binding.fetch = async req => { forwarded.push(req.headers.get("authorization")); return Response.json({error:"unauthorized"}, {status:401}); };
+    assert.equal((await getOtyaSession(request({"cf-access-jwt-assertion":"bad-header",cookie:"CF_Authorization="+token}))).authenticated, false);
+    assert.equal(forwarded.at(-1), "Bearer bad-header");
+    assert.equal((await getOtyaSession(request({cookie:"CF_Authorization="+token}))).authenticated, false);
+    assert.equal(forwarded.at(-1), "Bearer "+token);
+    const before = forwarded.length;
+    assert.equal((await getOtyaSession(request({cookie:"CF_Authorization="+token},"atlas.otya.site"))).authenticated,false);
+    assert.equal(forwarded.length,before);
+  } finally { binding.fetch = original; company = previous; calls.length = 0; }
+});
