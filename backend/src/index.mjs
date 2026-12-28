@@ -16,6 +16,7 @@ import {
   dispatchOpointStaffAccountOutbox,
 } from "./staff-invitations.mjs";
 import { atlasCapabilities } from "./capabilities.mjs";
+import { handleExternalAgencyRecord } from "./external-agency-record.mjs";
 import { handleRetailWriteRoutes } from "./retail-operations.mjs";
 import { PURCHASE_LOOKUP_SQL, normalizePurchaseReference, projectPurchaseLookup } from "./purchase-lookup.mjs";
 import { projectRetailSaleHistory } from "./retail-collection.mjs";
@@ -831,6 +832,9 @@ async function handle(request, env) {
     companyId, scopedBranchId, privileged, requireArea, requestId,
   });
   if (retailWriteResponse) return retailWriteResponse;
+
+  const agencyWriteResponse = await handleExternalAgencyRecord(request, env, identity, membership, {companyId, scopedBranchId, requireArea, requestId});
+  if (agencyWriteResponse) return agencyWriteResponse;
 
   const cashAreaMatch = url.pathname.match(/^\/v1\/cash\/accounts\/([A-Za-z0-9._:-]{1,80})\/work-area$/);
   if (request.method === "POST" && cashAreaMatch) {

@@ -15,3 +15,9 @@ test("phone verification remains separately controlled",()=>{
   assert.equal(atlasCapabilities({PHONE_VERIFICATION_ENABLED:"true"}).phoneVerificationEnabled,true);
   assert.equal(atlasCapabilities({}).phoneVerificationEnabled,false);
 });
+
+
+test('external agency recording is independently gated and cannot enable provider execution',()=>{
+  const c=atlasCapabilities({AGENCY_RECORDING_ENABLED:'true',PROVIDER_EXECUTION_ENABLED:'true'});
+  assert.equal(c.agencyRecordingEnabled,true);assert.equal(c.agencyOperationsEnabled,false);assert.equal(c.providerExecutionEnabled,false);assert.equal(c.paymentsEnabled,false);
+});
