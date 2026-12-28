@@ -19,7 +19,7 @@ export function atlasCapabilities(env = {}, requestId) {
     retailCollectionMode: "MERCHANT_ONLY",
     agencyExecutionMode: "EXTERNAL_CHANNELS_ONLY",
     agencyRecordReadEnabled: true,
-    agencyRecordingEnabled: false,
+    agencyRecordingEnabled: env.AGENCY_RECORDING_ENABLED === "true",
     billExecutionMode: "EXTERNAL_CHANNELS_ONLY",
     walletEnabled: false,
     aiService: "O",

@@ -1,0 +1,11 @@
+# External agency cash records
+
+Atlas may record cash-in and cash-out carried out on an authorized MTN/Airtel agent SIM, phone or provider portal. The new authenticated `POST /v1/agency/operations` accepts an explicit report of **physical cash already exchanged**, never an instruction to execute a transfer. It is gated by `AGENCY_RECORDING_ENABLED=true` (unset is disabled). Provider execution and merchant collection flags remain independent.
+
+The request uses the existing branch scope and an idempotency key. Required fields: providerCode (MTN_MOMO or AIRTEL_MONEY), operationType (CASH_IN or CASH_OUT), providerOutletAccountId, cashSessionId, providerReference (opaque transaction reference, not a customer phone/PIN), amount (positive whole UGX), and cashExchanged=true. No client-selected provider status, customer identity, commission or fee fields.
+
+The server derives staff identity, company and branch from OID authorization. The existing schema guard requires an active approved operator, mobile-money assignment, grant and matching outlet/float account, and the operator's own open agency cash drawer. A cash-out cannot make the recorded drawer negative. A single database batch writes an UNKNOWN payment intent and manual-unverified agency record, idempotency, audit and the existing trigger's expected physical cash update. Retry never updates the drawer twice. The provider reference is unique per company/provider, and failed transactions roll back the entire batch.
+
+No provider call, float settlement, posted journal, receipt or earned commission. UNKNOWN means reconciliation still required, not provider success. It must not authorize a staff member to exchange cash, release goods or repeat a provider transaction. A later independently verified reconciliation and correction workflow is separate and not implemented by this change. Bills/airtime/data remain external channel only; the existing agency_operations schema targets cash-in/out, so these other services are not silently mapped to cash-in/out.
+
+Production enablement requires actual operator onboarding, scoped staging acceptance, cash-drawer reconciliation, verified independent backup and a supervised correction workflow. No migration or live flag change is included.
