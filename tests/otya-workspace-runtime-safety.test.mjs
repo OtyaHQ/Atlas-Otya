@@ -273,3 +273,41 @@ test("sandbox may forward a unique Access application cookie to private verifica
     assert.equal(forwarded.length,before);
   } finally { binding.fetch = original; company = previous; calls.length = 0; }
 });
+
+test("rotated OID credentials survive a downstream identity or company outage", async () => {
+  const originalFetch = globalThis.__opointTestBindings.OTYA_ID.fetch;
+  const originalCompanyFetch = globalThis.__opointTestBindings.OPOINT_API.fetch;
+  try {
+    for (const failure of ["verify", "company", "none"]) {
+      let verifies = 0;
+      globalThis.__opointTestBindings.OTYA_ID.fetch = async req => {
+        if (new URL(req.url).pathname === "/auth/refresh") {
+          assert.deepEqual(await req.json(), { refresh_token: "synthetic-refresh" });
+          return Response.json({ access_token: "renewed-access", refresh_token: "rotated-refresh" });
+        }
+        if (++verifies === 1) return Response.json({}, { status: 401 });
+        assert.equal(req.headers.get("authorization"), "Bearer renewed-access");
+        if (failure === "verify") return Response.json({}, { status: 503 });
+        return reply(verifiedIdentity());
+      };
+      globalThis.__opointTestBindings.OPOINT_API.fetch = async req => {
+        assert.equal(req.headers.get("authorization"), "Bearer renewed-access");
+        if (failure === "company") return Response.json({}, { status: 503 });
+        return Response.json({ data: { userId: "synthetic", memberships: [] } });
+      };
+      const result = await getOtyaSession(sessionRequest());
+      const headers = result.authenticated ? result.session.cookieHeaders : result.cookieHeaders;
+      assert.match(headers.get("set-cookie"), /__Host-otya_refresh=rotated-refresh/);
+      assert.doesNotMatch(headers.get("set-cookie"), /synthetic-refresh/);
+      if (failure !== "none") assert.equal(result.status, 503);
+      else {
+        assert.equal(result.authenticated, true);
+        assert.equal(result.session.refreshToken, "rotated-refresh");
+      }
+    }
+  } finally {
+    globalThis.__opointTestBindings.OTYA_ID.fetch = originalFetch;
+    globalThis.__opointTestBindings.OPOINT_API.fetch = originalCompanyFetch;
+  }
+});
+

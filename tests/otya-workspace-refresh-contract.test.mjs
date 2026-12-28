@@ -4,14 +4,14 @@ import { readFileSync } from "node:fs";
 import { parseRefreshResponse } from "../lib/server/refresh-response.mjs";
 
 test("temporary OID failures are retryable and do not invalidate a refresh credential", async () => {
-  for (const status of [408, 425, 429, 500, 502, 503, 504]) {
+  for (const status of [302, 400, 403, 404, 408, 425, 429, 500, 502, 503, 504]) {
     const result = await parseRefreshResponse(new Response("unavailable", { status }));
     assert.deepEqual(result, { kind: "transient" }, `status ${status}`);
   }
 });
 
 test("invalid or expired refresh credentials are distinguishable from service failures", async () => {
-  for (const status of [400, 401, 403, 404]) {
+  for (const status of [401]) {
     const result = await parseRefreshResponse(new Response("invalid", { status }));
     assert.deepEqual(result, { kind: "invalid" }, `status ${status}`);
   }
@@ -55,4 +55,10 @@ test("workspace section shortcuts follow the same membership and role checks as 
   assert.ok(source.includes('membership.status === "ACTIVE" && ["OWNER", "ADMIN", "ACCOUNTANT", "AUDITOR"].includes(role) && <a href="#workspace-finance"'));
   assert.ok(source.includes('canManageStaff && <><a href="#workspace-staff"'));
   assert.ok(source.includes('canInvite && <a href="#workspace-invitations"'));
+});
+
+
+test("valid rotation returns both credentials; blank access is transient", async () => {
+  assert.deepEqual(await parseRefreshResponse(Response.json({access_token:"renewed",refresh_token:"rotated"})), {kind:"success",accessToken:"renewed",refreshToken:"rotated"});
+  assert.deepEqual(await parseRefreshResponse(Response.json({access_token:"  "})), {kind:"transient"});
 });
