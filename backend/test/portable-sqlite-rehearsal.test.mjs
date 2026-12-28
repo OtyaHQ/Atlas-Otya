@@ -111,7 +111,8 @@ test("real backend boots all canonical migrations, enforces authentication, and 
     assert.equal(purchase.customerLinked, false);
     assert.equal(purchase.totalAmount, 3000);
     assert.deepEqual(purchase.items, [{sku:"TEST-01",name:"Synthetic item",quantity:2,unitPrice:1500,total:3000}]);
-    assert.equal(purchase.receiptStatus, "NOT_ISSUED");
+    assert.equal(purchase.receiptStatus, "ISSUED");
+    assert.equal(await db.DB.prepare("SELECT id FROM issued_receipts WHERE source_id=?1").bind(postedSale.id).first("id"), postedSale.issuedReceiptId);
     assert.equal(JSON.stringify(purchase).includes("cost"), false);
     assert.equal((await call(lookupPath, {headers})).status, 400);
     assert.equal((await call(lookupPath, {headers:retailHeaders,token:"synthetic-other"})).status, 403);
@@ -120,7 +121,10 @@ test("real backend boots all canonical migrations, enforces authentication, and 
     assert.equal((await call(lookupPath+"&receipt=OTHER", {headers:retailHeaders})).status, 400);
     const saleReplay = await post("/v1/sales", saleBody, "portable-sale-001");
     assert.ok([200, 201].includes(saleReplay.status), await saleReplay.clone().text());
-    assert.equal((await saleReplay.json()).idempotentReplay, true);
+    const replayBody = await saleReplay.json();
+    assert.equal(replayBody.idempotentReplay, true);
+    assert.equal(replayBody.data.issuedReceiptId, postedSale.issuedReceiptId);
+    assert.equal(await db.DB.prepare("SELECT count(*) AS n FROM issued_receipts").first("n"), 1);
     assert.equal(await db.DB.prepare("SELECT count(*) AS n FROM sales").first("n"), 1);
     assert.equal(await db.DB.prepare("SELECT sum(quantity_delta) AS n FROM stock_movements").first("n"), 3);
     assert.equal(await db.DB.prepare("SELECT expected_closing_amount AS n FROM cash_sessions WHERE id=?1").bind(session.id).first("n"), 3000);
@@ -162,7 +166,11 @@ test("real backend boots all canonical migrations, enforces authentication, and 
     assert.deepEqual(db.sqlite.prepare("PRAGMA foreign_key_check").all(), []);
     assert.equal(await db.DB.prepare("SELECT expected_closing_amount AS n FROM cash_sessions WHERE id=?1").bind(session.id).first("n"),3000);
     const replayAfterRestore=await post("/v1/sales",saleBody,"portable-sale-001");
-    assert.equal((await replayAfterRestore.json()).idempotentReplay,true);
+    const restoredReplay = await replayAfterRestore.json();
+    assert.equal(restoredReplay.idempotentReplay,true);
+    assert.equal(restoredReplay.data.issuedReceiptId, postedSale.issuedReceiptId);
+    assert.equal(await db.DB.prepare("SELECT id FROM issued_receipts WHERE source_id=?1").bind(postedSale.id).first("id"), postedSale.issuedReceiptId);
+    assert.equal(await db.DB.prepare("SELECT count(*) AS n FROM issued_receipts").first("n"),1);
     assert.equal(await db.DB.prepare("SELECT count(*) AS n FROM sales").first("n"),1);
     const readOnly = openRehearsalDatabase(copied, { readOnly: true });
     try {
