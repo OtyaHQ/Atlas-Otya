@@ -68,3 +68,20 @@ test("dashboard toolchain produces the v1 build format required by cf RC", () =>
   assert.equal(dashboardPackage.devDependencies["@cloudflare/vite-plugin"], "2.0.0-rc.0");
   assert.match(dashboardDeploy, /test -d \.cloudflare\/output\/v1/);
 });
+
+
+test("script-API staging replacement is opt-in, version-bound, single-target and cannot provision resources", () => {
+  const deploy = dashboardDeploy.slice(dashboardDeploy.indexOf("      - name: Deploy the private staging dashboard Worker"), dashboardDeploy.indexOf("      - name: Verify the dashboard has no public workers.dev or preview hostname"));
+  assert.match(dashboardDeploy, /replace_existing_version:\s*\n\s*description:.*\n\s*required: false/);
+  assert.match(deploy, /if \[\[ -z "\$REPLACE_VERSION" \]\]; then\s*\n\s*npx @vinext\/cloudflare deploy --env staging\s*\n\s*else/);
+  assert.match(deploy, /workers\/scripts\/atlas-dashboard-staging/);
+  assert.match(deploy, /\.source == "api" and \(\.versions \| length == 1\) and \.versions\[0\]\.version_id == \$expected and \.versions\[0\]\.percentage == 100/);
+  assert.match(deploy, /name:"OTYA_ID",type:"service",service:"oid-staging"/);
+  assert.match(deploy, /name:"OPOINT_API",type:"service",service:"atlas-api-staging"/);
+  assert.match(deploy, /previous Worker version for rollback/);
+  assert.ok(deploy.indexOf("$base/deployments") < deploy.indexOf(" --force"));
+  assert.ok(deploy.indexOf("$base/settings") < deploy.indexOf(" --force"));
+  assert.ok(deploy.indexOf("$base/subdomain") < deploy.indexOf(" --force"));
+  assert.equal((dashboardDeploy.match(/--force/g) || []).length, 1);
+  assert.match(deploy, /npx --no-install cf deploy --prebuilt --mode staging --no-provision --force/);
+});
