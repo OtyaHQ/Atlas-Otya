@@ -2,7 +2,7 @@
 
 **Business operations, retail and financial services — by Otya.**
 
-Atlas is the private business workspace in the Otya ecosystem. It brings retail operations, inventory, cash management, mobile-money agency workflows, bill payments, staff operations and financial reporting into Atlas Web, the secure private staff and management website.
+Atlas is the private business workspace in the Otya ecosystem. It brings retail operations, inventory, cash management, external agency recordkeeping, bill-service reconciliation, staff operations and financial reporting into Atlas Web, the secure private staff and management website.
 
 Atlas is a private workspace within the single Otya brand. Otya Holdings Limited is the intended parent entity; do not present it as incorporated until registration is complete. Existing technical identifiers remain in place for compatibility.
 
@@ -124,3 +124,8 @@ Atlas is for Otya's own company only. Android and OWeb use the existing Atlas AP
 ## Company-owned server rehearsal
 
 See [private Atlas HTTP recovery rehearsal](docs/architecture/PRIVATE_HTTP_REHEARSAL.md) for local read-only access to synthetic SQLite data without Cloudflare runtime. Production remains unchanged until recovery and release gates pass.
+
+
+## Current operating boundary (28 December 2026)
+
+Atlas collects payment for Otya's own retail goods only through an authorized merchant collection route once verified. Mobile-money cash-in/out, airtime, data and bills are performed on official agent SIMs, phones or provider portals; Atlas records and reconciles them, not initiates them. No customer wallet or stored value. O is one shared internal AI service; authorized staff features may use bounded recommendations, never financial execution.

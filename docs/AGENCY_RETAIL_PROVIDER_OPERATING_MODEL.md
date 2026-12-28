@@ -1,6 +1,6 @@
 # Agency, retail and provider operating model
 
-**Status:** architecture and implementation contract. This document does not authorise live provider traffic, provider credentials, financial execution, or a production migration.
+**Current decision — 28 December 2026:** Atlas may collect payments only for Otya's own goods using a separately verified merchant collection integration. Staff execute mobile-money agency, bill, airtime and data services on authorized external agent SIMs, phones or provider portals. Atlas records and reconciles those external operations; do not build or enable direct agency/bill execution adapters. The detailed older provider-API proposals below are historical and superseded wherever they imply direct agency execution. Preserve account and ledger separation, authorization, audit and reconciliation. This is not production activation.
 
 ## 1. Non-negotiable product boundaries
 

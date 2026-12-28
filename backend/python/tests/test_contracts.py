@@ -118,6 +118,13 @@ class OpointPythonHealthContractTests(unittest.IsolatedAsyncioTestCase):
         self.assertIs(payload["salesPostingEnabled"], True)
         self.assertIs(payload["journalPostingEnabled"], True)
         self.assertIs(payload["cashMovementEnabled"], True)
+        self.assertEqual(payload["displayName"], "Atlas")
+        self.assertEqual(payload["retailCollectionMode"], "MERCHANT_ONLY")
+        self.assertEqual(payload["agencyExecutionMode"], "EXTERNAL_CHANNELS_ONLY")
+        self.assertEqual(payload["billExecutionMode"], "EXTERNAL_CHANNELS_ONLY")
+        self.assertIs(payload["agencyRecordingEnabled"], False)
+        self.assertIs(payload["walletEnabled"], False)
+        self.assertEqual(payload["aiService"], "O")
 
 
 if __name__ == "__main__":

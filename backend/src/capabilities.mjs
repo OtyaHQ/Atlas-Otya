@@ -1,0 +1,29 @@
+// Product capabilities are not equivalent to financial authorization.
+// Retain the legacy product field for existing API consumers.
+export function atlasCapabilities(env = {}, requestId) {
+  return {
+    product: "Opoint",
+    displayName: "Atlas",
+    paymentsEnabled: false,
+    providerExecutionEnabled: false,
+    aiAssistantEnabled: false,
+    phoneVerificationEnabled: env.PHONE_VERIFICATION_ENABLED === "true",
+    salesPostingEnabled: true,
+    journalPostingEnabled: true,
+    cashMovementEnabled: true,
+    openingStockEnabled: true,
+    agencyOperationsEnabled: false,
+    billPaymentsEnabled: false,
+    airtimeAndDataEnabled: false,
+    efrisSubmissionEnabled: false,
+    retailCollectionMode: "MERCHANT_ONLY",
+    agencyExecutionMode: "EXTERNAL_CHANNELS_ONLY",
+    agencyRecordReadEnabled: true,
+    agencyRecordingEnabled: false,
+    billExecutionMode: "EXTERNAL_CHANNELS_ONLY",
+    walletEnabled: false,
+    aiService: "O",
+    notice: "Retail merchant collections require verified activation. Agent SIM, phone and authorized portal transactions occur outside Atlas; records and reconciliation are separate. O is shared internal intelligence, not a payment authority.",
+    requestId,
+  };
+}
