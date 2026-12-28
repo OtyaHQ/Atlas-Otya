@@ -23,7 +23,7 @@ test("Atlas dashboard Worker has no public workers.dev or version preview URL", 
   assert.match(cloudflare, /workersDev:\s*false/);
   assert.match(cloudflare, /previewUrls:\s*false/);
   assert.match(cloudflare, /worker:\s*"oid-staging"/);
-  assert.match(cloudflare, /worker:\s*"opoint-api-staging"/);
+  assert.match(cloudflare, /worker:\s*"atlas-api-staging"/);
   assert.doesNotMatch(cloudflare, /domains:\s*\[/);
 });
 
@@ -40,7 +40,7 @@ test("API release is gated, applies migrations, verifies private identity bindin
   assert.match(apiDeploy, /d1 migrations apply opoint-staging-db --remote/);
   assert.match(apiDeploy, /binding\.service !== 'oid-staging'/);
   assert.match(apiDeploy, /PAYMENT_EXECUTION_ENABLED/);
-  assert.match(apiDeploy, /workers.*opoint-api-staging.*subdomain/);
+  assert.match(apiDeploy, /workers.*atlas-api-staging.*subdomain/);
   assert.match(apiDeploy, /previews_enabled == false/);
   assert.doesNotMatch(apiDeploy, /petersmartlink\.workers\.dev|petersmartlink\.com/);
   assert.doesNotMatch(apiDeploy, /Smoke test deployed OtyaPoint staging API/);
@@ -51,12 +51,12 @@ test("dashboard release is manual, identity-gated, uses Vinext, and remains priv
   assert.match(dashboardDeploy, /github\.event_name == 'workflow_dispatch' && github\.ref == 'refs\/heads\/main'/);
   assert.match(dashboardDeploy, /DEPLOY-STAGING/);
   assert.match(dashboardDeploy, /CLOUDFLARE_API_TOKEN_STAGING/);
-  assert.match(dashboardDeploy, /for worker in oid-staging opoint-api-staging; do/);
+  assert.match(dashboardDeploy, /for worker in oid-staging atlas-api-staging; do/);
   assert.match(dashboardDeploy, /workers\/scripts\/\$worker/);
   assert.match(dashboardDeploy, /"\$base\/settings"/);
   assert.doesNotMatch(dashboardDeploy, /"\$base"\s*\|\s*jq/);
   assert.match(dashboardDeploy, /"\$base\/subdomain"/);
-  assert.match(dashboardDeploy, /workers\/scripts\/opoint-api-staging\/settings/);
+  assert.match(dashboardDeploy, /workers\/scripts\/atlas-api-staging\/settings/);
   assert.match(dashboardDeploy, /npx @vinext\/cloudflare deploy --env staging --dry-run/);
   assert.match(dashboardDeploy, /npx @vinext\/cloudflare deploy --env staging/);
   assert.match(dashboardDeploy, /workers\/scripts\/atlas-dashboard-staging\/subdomain/);

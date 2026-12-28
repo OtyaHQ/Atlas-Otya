@@ -24,7 +24,7 @@ test("Atlas entry routes use the same OID workspace and retire password sign-in"
 test("staging dashboard uses only staging service bindings", () => {
   const config = read("cloudflare.config.ts");
   assert.match(config, /worker: "oid-staging"/);
-  assert.match(config, /worker: "opoint-api-staging"/);
+  assert.match(config, /worker: "atlas-api-staging"/);
   assert.match(config, /workersDev: false/);
   assert.match(config, /previewUrls: false/);
 });

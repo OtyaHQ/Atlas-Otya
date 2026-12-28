@@ -4,7 +4,7 @@ Historical source and schema snapshot for regression tests only. This prototype 
 
 ## Runtime boundary
 
-- Worker: `opoint-api-staging`
+- Current Worker: `atlas-api-staging` (historically `opoint-api-staging`)
 - D1: `opoint-staging-db`
 - Product: `OPOINT`; environment: `staging`
 - `PAYMENT_EXECUTION_ENABLED=false`, `PROVIDER_EXECUTION_ENABLED=false`, `AI_ENABLED=false`

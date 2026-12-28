@@ -66,14 +66,14 @@ jobs:
         run: |
           set -euo pipefail
           headers=(-H "Authorization: Bearer $CF_TOKEN")
-          for worker in oid-staging opoint-api-staging; do
+          for worker in oid-staging atlas-api-staging; do
             base="https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT_ID/workers/scripts/$worker"
             # Read metadata, not the downloadable Worker source. This uses the same
             # least-privilege settings endpoint as the API deployment workflow.
             curl --fail --silent --show-error "${headers[@]}" "$base/settings" | jq -e '.success == true and (.result.bindings | type == "array")' >/dev/null
             curl --fail --silent --show-error "${headers[@]}" "$base/subdomain"               | jq -e '.success == true and .result.enabled == false and .result.previews_enabled == false' >/dev/null
           done
-          api_settings="$(curl --fail --silent --show-error "${headers[@]}"             "https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT_ID/workers/scripts/opoint-api-staging/settings")"
+          api_settings="$(curl --fail --silent --show-error "${headers[@]}"             "https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT_ID/workers/scripts/atlas-api-staging/settings")"
           echo "$api_settings" | jq -e '
             .success == true
             and ([.result.bindings[] | select(.name == "OID" and .type == "service" and .service == "oid-staging")] | length == 1)

@@ -1,4 +1,4 @@
-name: Deploy Opoint production API
+name: Deploy Atlas production API
 
 on:
   workflow_dispatch:

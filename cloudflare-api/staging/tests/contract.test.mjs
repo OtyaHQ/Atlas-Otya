@@ -37,7 +37,7 @@ test("staging identity service never binds to production Auth", () => {
 test("OtyaPoint staging deployment is manual and waits for isolated Otya ID", () => {
   const manifest = readFileSync(new URL("../../../wrangler.opoint-staging.toml", import.meta.url), "utf8");
   const workflow = readFileSync(new URL("../../../.github/workflows/deploy-opoint-staging.yml", import.meta.url), "utf8");
-  assert.match(manifest, /name = "opoint-api-staging"/);
+  assert.match(manifest, /name = "atlas-api-staging"/);
   assert.match(manifest, /workers_dev = false/);
   assert.match(manifest, /ENVIRONMENT = "staging"/);
   assert.ok(manifest.includes('binding = "OID"\nservice = "oid-staging"'));

@@ -1,4 +1,4 @@
-name = "opoint-quickteller-staging-ingress"
+name = "atlas-quickteller-staging-ingress"
 main = "backend/src/quickteller-ingress.mjs"
 compatibility_date = "2026-11-11"
 workers_dev = false
@@ -21,4 +21,4 @@ head_sampling_rate = 1
 
 [[services]]
 binding = "OPOINT_STAGING"
-service = "opoint-api-staging"
+service = "atlas-api-staging"
