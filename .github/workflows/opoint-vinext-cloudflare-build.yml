@@ -1,4 +1,4 @@
-name: OtyaPoint Cloudflare Dashboard Build Spike
+name: Atlas Cloudflare Dashboard Build Spike
 
 on:
   push:
@@ -49,13 +49,13 @@ jobs:
           node-version: 22
           package-manager-cache: false
 
-      - name: Validate OtyaPoint backend JavaScript
+      - name: Validate Atlas backend JavaScript
         run: npm --prefix backend run check
 
-      - name: Run OtyaPoint backend contract tests
+      - name: Run Atlas backend contract tests
         run: npm --prefix backend test
 
-      - name: Verify OtyaPoint database schema and migrations
+      - name: Verify Atlas database schema and migrations
         run: npm --prefix backend run verify:schema
 
       - name: Install pinned dashboard and vinext dependencies

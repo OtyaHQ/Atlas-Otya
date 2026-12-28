@@ -9,7 +9,7 @@ const apiDeploy = readFileSync(new URL("../../.github/workflows/deploy-opoint-st
 const dashboardPackage = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8"));
 const dashboardDeploy = readFileSync(new URL("../../.github/workflows/deploy-opoint-dashboard-staging.yml", import.meta.url), "utf8");
 
-test("OtyaPoint staging API is private and can only be reached through service bindings", () => {
+test("Atlas staging API is private and can only be reached through service bindings", () => {
   assert.match(manifest, /^workers_dev\s*=\s*false\s*$/m);
   assert.match(manifest, /^preview_urls\s*=\s*false\s*$/m);
   assert.match(manifest, /\[\[services\]\]\s*\n\s*binding\s*=\s*"OID"\s*\n\s*service\s*=\s*"oid-staging"/);
@@ -18,7 +18,8 @@ test("OtyaPoint staging API is private and can only be reached through service b
   assert.doesNotMatch(worker, /env\.AUTH\b/);
 });
 
-test("OtyaPoint dashboard Worker has no public workers.dev or version preview URL", () => {
+test("Atlas dashboard Worker has no public workers.dev or version preview URL", () => {
+  assert.match(cloudflare, /name:\s*"atlas-dashboard-staging"/);
   assert.match(cloudflare, /workersDev:\s*false/);
   assert.match(cloudflare, /previewUrls:\s*false/);
   assert.match(cloudflare, /worker:\s*"oid-staging"/);
@@ -26,7 +27,7 @@ test("OtyaPoint dashboard Worker has no public workers.dev or version preview UR
   assert.doesNotMatch(cloudflare, /domains:\s*\[/);
 });
 
-test("OtyaPoint staging cannot initiate payments, provider calls, or AI", () => {
+test("Atlas staging cannot initiate payments, provider calls, or AI", () => {
   for (const feature of ["PAYMENT_EXECUTION_ENABLED", "PROVIDER_EXECUTION_ENABLED", "AI_ENABLED"]) {
     assert.match(manifest, new RegExp("^" + feature + '\\s*=\\s*"false"\\s*$', "m"));
   }
@@ -58,7 +59,7 @@ test("dashboard release is manual, identity-gated, uses Vinext, and remains priv
   assert.match(dashboardDeploy, /workers\/scripts\/opoint-api-staging\/settings/);
   assert.match(dashboardDeploy, /npx @vinext\/cloudflare deploy --env staging --dry-run/);
   assert.match(dashboardDeploy, /npx @vinext\/cloudflare deploy --env staging/);
-  assert.match(dashboardDeploy, /workers\/scripts\/opoint-dashboard-staging\/subdomain/);
+  assert.match(dashboardDeploy, /workers\/scripts\/atlas-dashboard-staging\/subdomain/);
   assert.doesNotMatch(dashboardDeploy, /wrangler deploy|petersmartlink/);
 });
 

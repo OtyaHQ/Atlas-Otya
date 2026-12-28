@@ -12,7 +12,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: opoint-dashboard-staging
+  group: atlas-dashboard-staging
   cancel-in-progress: false
 
 jobs:
@@ -111,5 +111,5 @@ jobs:
           CF_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID || secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
           set -euo pipefail
-          curl --fail --silent --show-error             -H "Authorization: Bearer $CF_TOKEN"             "https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT_ID/workers/scripts/opoint-dashboard-staging/subdomain"             | jq -e '.success == true and .result.enabled == false and .result.previews_enabled == false' >/dev/null
+          curl --fail --silent --show-error             -H "Authorization: Bearer $CF_TOKEN"             "https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT_ID/workers/scripts/atlas-dashboard-staging/subdomain"             | jq -e '.success == true and .result.enabled == false and .result.previews_enabled == false' >/dev/null
           echo "Private staging dashboard deployed; workers.dev and previews remain disabled. Verify owner-only custom-domain Access separately."

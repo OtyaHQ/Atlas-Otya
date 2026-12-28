@@ -1,4 +1,4 @@
-name: Opoint private staging configuration checks
+name: Atlas private staging configuration checks
 on:
   workflow_dispatch:
 permissions:
@@ -8,7 +8,7 @@ jobs:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
-      - name: Verify private Workers and Opoint binding boundaries
+      - name: Verify private Workers and Atlas binding boundaries
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN_STAGING: ${{ secrets.CLOUDFLARE_API_TOKEN_STAGING }}
