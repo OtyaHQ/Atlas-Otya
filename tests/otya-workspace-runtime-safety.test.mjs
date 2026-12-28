@@ -228,3 +228,17 @@ test("purchase lookup and recent receipts route only to authorized scoped reads 
 });
 
 test.after(() => { hooks.deregister(); delete globalThis.__opointTestBindings; });
+
+test("sandbox host uses only the private Atlas binding, requires an assertion, and never creates OID cookies",async()=>{
+  calls.length=0;
+  const previous=company;
+  company={data:{userId:"synthetic-owner",email:"owner@local.invalid",memberships:[{company_id:"synthetic-company",company_slug:"otya-sandbox",role_key:"OWNER",status:"ACTIVE"}]}};
+  try {
+    const missing=await getOtyaSession(new Request("https://atlas-staging.otya.site/workspace",{headers:{cookie:ACCESS_COOKIE+"=production-token"}}));
+    assert.equal(missing.authenticated,false);assert.deepEqual(calls,[]);
+    const r=await getOtyaSession(new Request("https://atlas-staging.otya.site/workspace",{headers:{"cf-access-jwt-assertion":"synthetic-assertion"}}));
+    assert.equal(r.authenticated,true);assert.equal(r.session.sandbox,true);assert.equal(r.session.cookieHeaders.get("set-cookie"),null);assert.deepEqual(calls,["/v1/me"]);
+    company={data:{userId:"production-owner",email:"other@example.invalid",memberships:[]}};
+    assert.equal((await getOtyaSession(new Request("https://atlas-staging.otya.site/workspace",{headers:{"cf-access-jwt-assertion":"synthetic-assertion"}}))).status,503);
+  }finally{company=previous;calls.length=0;}
+});

@@ -23,6 +23,7 @@ export async function GET(request: Request): Promise<Response> {
     ok: true,
     authenticated: true,
     user: result.session.identity,
+    sandbox: result.session.sandbox === true,
     memberships: result.session.memberships,
     ownerBootstrapAllowed: result.session.ownerBootstrapAllowed === true,
   }, 200, result.session.cookieHeaders);
