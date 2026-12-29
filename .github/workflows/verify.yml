@@ -81,6 +81,9 @@ jobs:
       - name: Verify Opoint dual-profile distribution and database ownership
         run: node --test tests/distribution-model-contract.test.mjs tests/offline-retail-architecture.test.mjs
 
+      - name: Test Access signing-key transport, rotation and staging deployment safety
+        run: node --test backend/test/sandbox-jwks-transport.test.mjs scripts/deploy-atlas-staging-auth.test.mjs
+
       - name: Test Otya Auth identity and staff authorization boundary
         run: npm run test:auth-boundary
 
