@@ -26,7 +26,6 @@ jobs:
     timeout-minutes: 15
     env:
       CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID || secrets.CLOUDFLARE_ACCOUNT_ID }}
-      BASELINE_FILE: ${{ runner.temp }}/atlas-staging-auth-baseline.json
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -54,6 +53,7 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_STAGING_API }}
           EXPECTED_VERSION: ${{ inputs.expected_version }}
+          BASELINE_FILE: ${{ runner.temp }}/atlas-staging-auth-baseline.json
         run: node scripts/deploy-atlas-staging-auth.mjs prepare
       - name: Deploy only staging API code and expiring public verification keys
         env:
@@ -65,7 +65,8 @@ jobs:
       - name: Verify private hostname, unchanged bindings, flags and new version
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_STAGING_API }}
+          BASELINE_FILE: ${{ runner.temp }}/atlas-staging-auth-baseline.json
         run: node scripts/deploy-atlas-staging-auth.mjs verify
       - name: Remove temporary baseline
         if: always()
-        run: rm -f "$BASELINE_FILE"
+        run: rm -f "$RUNNER_TEMP/atlas-staging-auth-baseline.json"
