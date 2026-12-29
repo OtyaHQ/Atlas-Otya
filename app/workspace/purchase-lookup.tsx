@@ -1,11 +1,13 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { printCustomerReceipt, type CustomerReceipt } from "./customer-receipt-print";
 
 type Branch = { id: string; name: string };
 type Purchase = {
   receiptNumber:string; saleStatus:string; totalAmount:number; currency:string; branchName:string;
   completedAt:string|null; customerLinked:boolean; receiptStatus:string; paymentState:string; paymentMethod:string|null;
+  customerReceipt?:CustomerReceipt|null;
   items:{sku:string;name:string;quantity:number;unitPrice:number;total:number}[];
 };
 type Recent = {receiptNumber:string;saleStatus:string;totalAmount:number;createdAt:string};
@@ -23,6 +25,7 @@ export default function PurchaseLookup({ companyId, branches, defaultBranch }: {
   const [selected,setSelected] = useState("");
   const branch = branches.some(b=>b.id===selected) ? selected : branches.find(b=>b.id===defaultBranch)?.id || (branches.length===1 ? branches[0].id : "");
   const [reference,setReference] = useState("");
+  const [printMessage,setPrintMessage] = useState("");
   const [query,setQuery] = useState<Query|null>(null);
   const [result,setResult] = useState<{query:Query;purchase?:Purchase;recent?:Recent[];error?:string}|null>(null);
   const active = query?.branch===branch ? query : null;
@@ -51,6 +54,7 @@ export default function PurchaseLookup({ companyId, branches, defaultBranch }: {
   function lookup(receipt:string) {
     if(!branch) return;
     setResult(null);
+    setPrintMessage("");
     setQuery(old=>({branch,receipt:receipt.trim(),revision:(old?.revision||0)+1}));
   }
   const p=visible?.purchase;
@@ -81,7 +85,13 @@ export default function PurchaseLookup({ companyId, branches, defaultBranch }: {
       <div className="table-wrap" tabIndex={0} role="region" aria-label="Purchased items"><table><thead><tr><th>Product</th><th>SKU</th><th>Qty</th><th>Unit price</th><th>Total</th></tr></thead><tbody>
         {p.items.map((item,i)=><tr key={item.sku+":"+i}><td>{item.name}</td><td>{item.sku}</td><td>{item.quantity}</td><td>{money(item.unitPrice)}</td><td>{money(item.total)}</td></tr>)}
       </tbody></table></div>
+      {p.customerReceipt && <div>
+        <button className="button" type="button" onClick={()=>{setPrintMessage("");try{if(!printCustomerReceipt(p.customerReceipt!))setPrintMessage("Allow the receipt print window and try again.");}catch{setPrintMessage("Receipt printing is unavailable. Try again.");}}}>Print customer receipt</button>
+        {printMessage&&<p role="alert">{printMessage}</p>}
+      </div>}
+      {!p.customerReceipt&&<p>Customer print is unavailable until the issued cash receipt and supporting records agree.</p>}
       <p>Goods collection and bank settlement are not established by this lookup. Never use a customer PIN, SMS or screenshot to mark an electronic payment received.</p>
     </article>}
   </section>;
 }
+
