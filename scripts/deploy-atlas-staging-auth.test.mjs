@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import {inspect,fetchSnapshot} from "./deploy-atlas-staging-auth.mjs";
 const version="681b2ff2-36e2-4da5-9ea2-c4ca52a6eb48";
 const issuer="https://synthetic-test.cloudflareaccess.com";
@@ -11,3 +12,5 @@ test("exact staging version, private endpoint, disabled execution and isolated b
 const key={kid:"fixture",kty:"RSA",alg:"RS256",use:"sig",e:"AQAB",n:"A".repeat(342)};
 test("snapshot is issuer-pinned, timestamped and strips extra key material",async()=>{const s=JSON.parse(await fetchSnapshot(issuer,async(url,init)=>{assert.equal(url,issuer+"/cdn-cgi/access/certs");assert.equal(init.redirect,"manual");return Response.json({keys:[{...key,unexpected:"not retained"}]});},12345));assert.deepEqual(s,{issuer,fetchedAt:12345,keys:[key]});});
 test("invalid, oversized, redirected or duplicate keys fail closed",async()=>{for(const f of [async()=>new Response("redirect",{status:302}),async()=>Response.json({keys:[key,key]}),async()=>Response.json({keys:[{...key,kty:"EC"}]}),async()=>new Response("x".repeat(32769)),async()=>new Response("denied",{status:403})]) await assert.rejects(fetchSnapshot(issuer,f));await assert.rejects(fetchSnapshot("https://untrusted.example",async()=>{throw Error("must not call");}));});
+
+test("runner context is step-scoped, release remains manual and does not run migrations",()=>{const workflow=readFileSync(new URL("../.github/workflows/deploy-atlas-staging-auth.yml",import.meta.url),"utf8");const [job,steps]=workflow.split("    steps:\n");assert.doesNotMatch(job,/runner\.temp/);assert.match(job,/workflow_dispatch:/);assert.match(job,/github\.ref == 'refs\/heads\/main'/);assert.match(steps,/BASELINE_FILE: \$\{\{ runner\.temp \}\}/);assert.doesNotMatch(steps,/d1 migrations|--remote|force/);});
