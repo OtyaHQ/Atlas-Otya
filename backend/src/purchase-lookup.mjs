@@ -1,11 +1,15 @@
+import { customerReceiptDocument } from "./customer-receipt-document.mjs";
+
 // Staff-only lookup. One SQLite statement gives a consistent view of sale,
 // payments, reversal flags and historical lines (no live catalogue prices).
 export const PURCHASE_LOOKUP_SQL = `
 SELECT s.receipt_number,s.status,s.currency,s.total_amount,s.completed_at,
-       s.branch_id,b.name AS branch_name,
+       s.branch_id,b.name AS branch_name,c.display_name AS company_name,
+       s.subtotal_amount,s.discount_amount,s.tax_amount,
        CASE WHEN s.customer_id IS NULL THEN 0 ELSE 1 END AS customer_linked,
-       (SELECT r.issue_status FROM issued_receipts r WHERE r.company_id=s.company_id
-        AND r.branch_id=s.branch_id AND r.source_type='SALE' AND r.source_id=s.id) AS receipt_status,
+       r.issue_status AS receipt_status,r.receipt_number AS receipt_reference,
+       r.currency AS receipt_currency,r.total_amount AS receipt_total,r.issued_at AS receipt_issued_at,
+       r.receipt_snapshot_json AS receipt_snapshot,
        EXISTS (SELECT 1 FROM journal_entries j WHERE j.company_id=s.company_id
          AND j.branch_id=s.branch_id AND j.source_type='RETAIL_SALE' AND j.source_id=s.id
          AND j.status='POSTED' AND j.currency=s.currency) AS journal_posted,
@@ -21,6 +25,9 @@ SELECT s.receipt_number,s.status,s.currency,s.total_amount,s.completed_at,
         FROM sale_payments sp JOIN payment_intents p ON p.company_id=sp.company_id AND p.id=sp.payment_intent_id
         WHERE sp.company_id=s.company_id AND sp.sale_id=s.id) AS payments
 FROM sales s JOIN branches b ON b.company_id=s.company_id AND b.id=s.branch_id
+JOIN companies c ON c.id=s.company_id
+LEFT JOIN issued_receipts r ON r.company_id=s.company_id AND r.branch_id=s.branch_id
+  AND r.source_type='SALE' AND r.source_id=s.id
 WHERE s.company_id=?1 AND s.branch_id=?2 AND s.receipt_number=?3
 LIMIT 1`;
 
@@ -54,6 +61,8 @@ export function projectPurchaseLookup(row) {
     totalAmount: row.total_amount, completedAt: row.completed_at, branchName: row.branch_name,
     customerLinked: row.customer_linked === 1, receiptStatus: row.receipt_status || "NOT_ISSUED",
     paymentState, paymentMethod: payment?.provider || null,
+    customerReceipt: customerReceiptDocument(row, paymentState),
     items: lines.map(l => ({ sku:l.sku,name:l.name,quantity:l.quantity,unitPrice:l.unitPrice,total:l.total })),
   };
 }
+
