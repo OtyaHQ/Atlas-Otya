@@ -37,7 +37,7 @@ export default function AcceptStaffInvitation() {
       const result: unknown = await response.json().catch(() => null);
       const feedback = invitationFeedback(response.status, result);
       if (feedback.kind === "sign-in") {
-        window.location.assign("/workspace/sign-in");
+        window.location.assign("/workspace/sign-in?intent=invitation");
         return;
       }
       if (feedback.kind !== "accepted") {
@@ -70,6 +70,7 @@ export default function AcceptStaffInvitation() {
           <>
             <h1 style={heading}>Accept your invitation</h1>
             <p style={muted}>Sign in with the verified Otya Account email address that received the invitation. Paste the one-time code from the invitation email below.</p>
+            <p style={muted}><a href="/workspace/sign-in?intent=invitation" style={secondaryLink}>Sign in first</a></p>
             {error && <div role="alert" style={errorBox}>{error}</div>}
             <form onSubmit={submit} style={form} aria-busy={busy}>
               <label htmlFor="invitation-token" style={label}>Invitation code</label>
