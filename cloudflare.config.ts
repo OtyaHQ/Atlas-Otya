@@ -1,8 +1,11 @@
 import { bindings, defineConfig, defineWorker } from "cf/config";
+import { dashboardTarget } from "./config/dashboard-targets.mjs";
+
+const target = dashboardTarget(process.env.ATLAS_DASHBOARD_TARGET);
 
 export default defineConfig({
   worker: defineWorker({
-    name: "atlas-dashboard-staging",
+    name: target.name,
     entrypoint: "vinext/server/fetch-handler",
     compatibilityDate: "2026-11-18",
     workersDev: false,
@@ -22,8 +25,8 @@ export default defineConfig({
     },
     env: {
       ASSETS: bindings.assets(),
-      OTYA_ID: bindings.worker({ worker: "oid-staging" }),
-      OPOINT_API: bindings.worker({ worker: "atlas-api-staging" }),
+      OTYA_ID: bindings.worker({ worker: target.identity }),
+      OPOINT_API: bindings.worker({ worker: target.api }),
     },
   }),
 });

@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { dashboardTarget } from "../../config/dashboard-targets.mjs";
 
 const manifest = readFileSync(new URL("../../wrangler.opoint-staging.toml", import.meta.url), "utf8");
 const worker = readFileSync(new URL("../../backend/src/index.mjs", import.meta.url), "utf8");
@@ -19,11 +20,14 @@ test("Atlas staging API is private and can only be reached through service bindi
 });
 
 test("Atlas dashboard Worker has no public workers.dev or version preview URL", () => {
-  assert.match(cloudflare, /name:\s*"atlas-dashboard-staging"/);
+  assert.equal(dashboardTarget("staging").name, "atlas-dashboard-staging");
+  assert.match(cloudflare, /name:\s*target\.name/);
   assert.match(cloudflare, /workersDev:\s*false/);
   assert.match(cloudflare, /previewUrls:\s*false/);
-  assert.match(cloudflare, /worker:\s*"oid-staging"/);
-  assert.match(cloudflare, /worker:\s*"atlas-api-staging"/);
+  assert.equal(dashboardTarget("staging").identity, "oid-staging");
+  assert.match(cloudflare, /worker:\s*target\.identity/);
+  assert.equal(dashboardTarget("staging").api, "atlas-api-staging");
+  assert.match(cloudflare, /worker:\s*target\.api/);
   assert.doesNotMatch(cloudflare, /domains:\s*\[/);
 });
 

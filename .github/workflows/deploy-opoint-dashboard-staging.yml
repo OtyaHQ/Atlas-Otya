@@ -15,6 +15,9 @@ on:
 permissions:
   contents: read
 
+env:
+  ATLAS_DASHBOARD_TARGET: staging
+
 concurrency:
   group: atlas-dashboard-staging
   cancel-in-progress: false
