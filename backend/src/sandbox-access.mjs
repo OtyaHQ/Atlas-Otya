@@ -35,21 +35,30 @@ function matchingKeys(keys, kid) {
   return keys.filter(k=>k && k.kid===kid&&k.kty==="RSA"&&(!k.alg||k.alg==="RS256")&&(!k.use||k.use==="sig"));
 }
 async function fetchJwks(issuer, fetchKeys, now) {
-  let response;
-  try { response=await fetchKeys(issuer+"/cdn-cgi/access/certs",{redirect:"manual",signal:AbortSignal.timeout(5000),headers:{accept:"application/json"}}); }
-  catch(error) {
-    if (["TypeError","AbortError","TimeoutError"].includes(error?.name)) {
-      const failure = new Error("trusted signing-key transport unavailable");
-      failure.name = "JwksTransportError";
-      throw failure;
+  // Construct cancellation in the active invocation rather than depending on
+  // static AbortSignal.timeout support. Bound both headers and body reads.
+  const controller=new AbortController();
+  const timer=setTimeout(()=>controller.abort(),5000);
+  try {
+    let response;
+    try { response=await fetchKeys(issuer+"/cdn-cgi/access/certs",{redirect:"manual",signal:controller.signal,headers:{accept:"application/json"}}); }
+    catch(error) {
+      if (["TypeError","AbortError","TimeoutError"].includes(error?.name)) {
+        const failure = new Error("trusted signing-key transport unavailable");
+        failure.name = "JwksTransportError";
+        throw failure;
+      }
+      throw error;
     }
-    throw error;
+    if(response.redirected) return null;
+    const keys=await readKeys(response);
+    if(!Array.isArray(keys?.keys)||keys.keys.length===0||keys.keys.length>10) return null;
+    const entry={keys:keys.keys,expires:now+300,refreshedAt:now};
+    cache.set(issuer,entry);
+    return entry;
+  } finally {
+    clearTimeout(timer);
   }
-  const keys=await readKeys(response);
-  if(!Array.isArray(keys?.keys)||keys.keys.length===0||keys.keys.length>10) return null;
-  const entry={keys:keys.keys,expires:now+300,refreshedAt:now};
-  cache.set(issuer,entry);
-  return entry;
 }
 export async function verifySandboxAccess(token, env, fetchKeys=(input,init)=>globalThis.fetch(input,init), now=Math.floor(Date.now()/1000)) {
   const issuer=env.ATLAS_SANDBOX_ACCESS_ISSUER, audience=env.ATLAS_SANDBOX_ACCESS_AUD, email=env.ATLAS_SANDBOX_ACCESS_EMAIL;
@@ -92,4 +101,5 @@ export async function verifySandboxAccess(token, env, fetchKeys=(input,init)=>gl
     return (await crypto.subtle.verify("RSASSA-PKCS1-v1_5",key,bytes(s),enc.encode(h+"."+p))) || denied("signature");
   } catch (error) {return denied("exception_"+phase+"_"+(["TypeError","DataError","OperationError","NotSupportedError","AbortError","TimeoutError","SyntaxError","Error"].includes(error?.name)?error.name:"other"));}
 }
+
 
