@@ -211,7 +211,8 @@ export default function OtyaWorkspace() {
           return;
         }
         if (cancelled) return;
-        const nextSession = { user: result.user, memberships: result.memberships || [], sandbox: result.sandbox === true };
+        if (!Array.isArray(result.memberships) || result.memberships.some(item => !item || typeof item.company_id !== "string" || typeof item.role_key !== "string")) throw new Error("Your company access could not be verified. Refresh to try again.");
+        const nextSession = { user: result.user, memberships: result.memberships, sandbox: result.sandbox === true };
         setSession(nextSession);
         const first = nextSession.memberships[0];
         if (first?.company_id) setCompanyId(first.company_id);
@@ -447,7 +448,7 @@ export default function OtyaWorkspace() {
         <div style={brandRow}><img src="/otya-master-icon.png" alt="" width={42} height={42} className="opoint-workspace-brand-mark"/><div><strong>Atlas</strong><div style={smallMuted}>{session.sandbox ? "SANDBOX — TEST DATA ONLY" : "BUSINESS WORKSPACE"}</div></div></div>
         <div className="opoint-workspace-account" style={account}>
           <WorkspaceAppearanceControl/>
-          <span style={smallMuted}>{session.sandbox ? "Sandbox owner" : session.user.email}</span>
+          <span className="atlas-account-email" title={session.sandbox ? "Sandbox owner" : session.user.email} style={smallMuted}>{session.sandbox ? "Sandbox owner" : session.user.email}</span>
           <button onClick={logout} style={secondaryButton}>Sign out</button>
         </div>
       </header>
@@ -528,16 +529,17 @@ export default function OtyaWorkspace() {
           <>
             {activeSection === "overview" && <section id="workspace-overview" tabIndex={-1} className="atlas-home">
               {session.sandbox && <div className="atlas-sandbox-notice"><ShieldCheck size={20} aria-hidden="true"/><div><strong>Sandbox · Test data only</strong><p>Real customer payments and production records are not affected here.</p></div></div>}
-              <div className="atlas-home-heading"><div><h2>{membership.company_name || membership.company_slug || "Otya"}</h2><p style={muted}>Your business workspace</p></div><span className="atlas-status">{membership.company_status === "ACTIVE" ? "Active" : membership.company_status === "SETUP" ? "Readiness review" : "Status unavailable"}</span></div>
-              <div className="atlas-kpis">
-                <article><span>Accessible branches</span><strong>{companyDataReady ? branches.length : "—"}</strong><small>{companyDataReady ? "Available to you" : "Loading or unavailable"}</small></article>
-                <article><span>Your work assignments</span><strong>{companyDataReady ? assignments.length : "—"}</strong><small>{companyDataReady ? "Assigned work areas" : "Loading or unavailable"}</small></article>
-                {canManageStaff && <article><span>Active staff</span><strong>{companyDataReady ? staff.filter(person=>person.membership_status==="ACTIVE").length : "—"}</strong><small>{companyDataReady ? "Company memberships" : "Loading or unavailable"}</small></article>}
-                {canInvite && <article><span>Pending invitations</span><strong>{companyDataReady ? invitations.filter(item=>item.status==="PENDING").length : "—"}</strong><small>{companyDataReady ? "Awaiting acceptance" : "Loading or unavailable"}</small></article>}
-              </div>
-              <section className="atlas-home-card"><h2>Business areas</h2><div className="atlas-action-grid">
+              <div className="atlas-home-heading"><div><h2>{membership.company_name || membership.company_slug || "Otya"}</h2><p style={muted}>{membership.branch_name || "Company access"} · {role.replace(/_/g," ").toLowerCase()}</p></div><span className="atlas-status">{membership.company_status === "ACTIVE" ? "Active" : membership.company_status === "SETUP" ? "Readiness review" : "Status unavailable"}</span></div>
+              {membership.company_status === "SETUP" && <div className="atlas-sandbox-notice atlas-setup-notice"><ShieldCheck size={20} aria-hidden="true"/><div><strong>Company setup is incomplete</strong><p>Some operations are not available until an owner completes the required readiness checks.</p>{destinations.some(item=>item.id==="activation") && <a href={workspaceSectionHash("activation")} onClick={event=>{if(event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;event.preventDefault();navigate("activation");}}>Review business readiness</a>}</div></div>}
+              <section className="atlas-home-card atlas-quick-actions"><h2>What do you need to do?</h2><div className="atlas-action-grid">
                 {destinations.filter(item=>item.id!=="overview").map(item=>{const Icon=navigationIcons[item.id];return <a className="atlas-action" key={item.id} href={workspaceSectionHash(item.id)} onClick={event=>{if(event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;event.preventDefault();navigate(item.id);}}><span className="atlas-action-icon"><Icon size={22} aria-hidden="true"/></span><span><strong>{item.label}</strong><small>{item.description}</small></span><ChevronRight size={18} aria-hidden="true"/></a>;})}
               </div></section>
+              <div className="atlas-kpis" aria-label="Workspace access summary">
+                <article><span>Accessible branches</span><strong>{companyDataReady ? branches.length : "—"}</strong><small>{companyDataReady ? "Available to you" : "Not available yet"}</small></article>
+                <article><span>Your work assignments</span><strong>{companyDataReady ? assignments.length : "—"}</strong><small>{companyDataReady ? "Assigned work areas" : "Not available yet"}</small></article>
+                {canManageStaff && <article><span>Active staff</span><strong>{companyDataReady ? staff.filter(person=>person.membership_status==="ACTIVE").length : "—"}</strong><small>{companyDataReady ? "Company memberships" : "Not available yet"}</small></article>}
+                {canInvite && <article><span>Pending invitations</span><strong>{companyDataReady ? invitations.filter(item=>item.status==="PENDING").length : "—"}</strong><small>{companyDataReady ? "Awaiting acceptance" : "Not available yet"}</small></article>}
+              </div>
               <div className="atlas-home-details">
                 <section className="atlas-home-card"><h2>Branch access</h2>{!companyDataReady ? <p style={muted}>Branch information is loading or unavailable.</p> : branches.length ? branches.map(item=><div key={item.id} style={assignmentRow}><strong>{item.name}</strong><span style={smallMuted}>{[item.town_council,item.district].filter(Boolean).join(", ")}</span></div>):<p style={muted}>No active branches available to you.</p>}</section>
                 <section className="atlas-home-card"><h2>Your permissions</h2><p style={muted}>Role: <strong>{role.replace(/_/g," ").toLowerCase() || "Staff"}</strong></p>{!companyDataReady ? <p style={muted}>Assignments are loading or unavailable.</p>:assignments.length ? assignments.map(item=><div key={item.id} style={assignmentRow}><strong>{item.work_area.replace(/_/g," ")}</strong><span style={smallMuted}>{item.duty_role} · {item.branch_name || "Assigned branch"}</span></div>):<p style={muted}>No separate work-area assignments. Company permissions still apply.</p>}</section>
