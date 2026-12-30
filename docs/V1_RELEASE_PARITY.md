@@ -13,7 +13,7 @@ Both dashboard targets use the same canonical /workspace application, design, ro
 | Identity Worker | oid-staging | oid |
 | Business API Worker | atlas-api-staging | opoint |
 | Account data | Synthetic company and test users only | Authorized Otya staff and real company records |
-| Dashboard hostname | atlas-staging.otya.site (existing Access gate) | Not provisioned; requires private access and acceptance |
+| Dashboard hostname | atlas-staging.otya.site (existing Access gate) | Planned: atlas.otya.site (not provisioned; requires access and acceptance) |
 
 Default Vite development/production/test modes select staging, never the production target. Production previews and both public workers.dev URLs are disabled. CI builds both modes from the same checkout without Cloudflare credentials. CI is not a deployment or acceptance record.
 
@@ -30,3 +30,11 @@ Default Vite development/production/test modes select staging, never the product
 - If a gate fails, stop promotion, preserve evidence, and roll back to the previous known-good version as appropriate.
 
 The customer-facing Otya website is informational only; the private Atlas workspace is not a public customer portal. A production dashboard candidate build does not certify live deployment, backup restoration, SMS or end-to-end use.
+
+## Private staff entry
+
+The proposed single production staff address is https://atlas.otya.site. No customer site, customer app, marketing navigation or sitemap should advertise it. A reachable sign-in page does not grant access; only OID authentication, verified email, an Owner/Admin invitation and active membership with branch/role authorization do. The existing staging Cloudflare Access gate is owner-restricted and must not be given to normal staff.
+
+After the production private dashboard, domain, authorization negative tests and phone acceptance have passed, configure OID's ATLAS_WORKSPACE_ORIGIN to exactly https://atlas.otya.site. OID can then send the fixed invitation page and sign-in URL directly to invited/activated staff. Invitation codes stay out of URLs, links, logs and analytics. Staff bookmark the approved address on work devices. Do not set the origin in staging or distribute a dead link. Disable that setting on rollback. No production invitation is sent by a source build.
+
+The official dashboard hosts deny obsolete legacy UI/API entry points, while canonical workspace pages are marked non-indexable and non-cacheable. Keep legacy source and data until dependencies and recovery are verified; the denial is not a destructive deletion.

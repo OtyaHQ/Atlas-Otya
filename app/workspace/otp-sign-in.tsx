@@ -103,7 +103,9 @@ export default function OtyaOtpSignIn() {
         }
         return;
       }
-      window.location.assign("/workspace");
+      // Fixed allowlisted intent only; never follow a caller-supplied URL.
+      const invitationIntent = new URLSearchParams(window.location.search).get("intent") === "invitation";
+      window.location.assign(invitationIntent ? "/workspace/invitations/accept" : "/workspace");
     } catch {
       setError(signInFeedback("verify", 0));
     } finally {

@@ -1,18 +1,32 @@
 import { createServerClient, type CookieOptions } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 
+function privateResponse(response: NextResponse) {
+  response.headers.set("X-Robots-Tag", "noindex, nofollow, noarchive");
+  response.headers.set("Referrer-Policy", "no-referrer");
+  response.headers.set("Cache-Control", "private, no-store, max-age=0");
+  return response;
+}
+
 export async function middleware(request: NextRequest) {
   const pathname = request.nextUrl.pathname;
   // The public entry for the private Atlas dashboard is the OID workspace.
   // Never forward a legacy password form or its query string to the new entry.
   if (pathname === "/" || pathname === "/login") {
     const target = new URL(pathname === "/" ? "/workspace" : "/workspace/sign-in", request.url);
-    return NextResponse.redirect(target, 303);
+    return privateResponse(NextResponse.redirect(target, 303));
   }
   const isOtyaWorkspace = pathname === "/workspace" || pathname.startsWith("/workspace/");
   const isOtyaApi = pathname === "/api/otyapoint" || pathname.startsWith("/api/otyapoint/");
   // Otya ID sessions are verified by server-only BFF routes; legacy pages remain on Supabase.
-  if (isOtyaWorkspace || isOtyaApi) return NextResponse.next({ request });
+  if (isOtyaWorkspace || isOtyaApi) return privateResponse(NextResponse.next({ request }));
+
+  // The live Atlas domains expose only the canonical OID workspace. Preserve
+  // legacy source for local recovery; do not expose its duplicate login/API.
+  if (["atlas.otya.site", "atlas-staging.otya.site"].includes(request.nextUrl.hostname)) {
+    if (pathname === "/robots.txt") return new NextResponse("User-agent: *\nDisallow: /\n", { headers: { "Content-Type": "text/plain; charset=utf-8", "X-Robots-Tag": "noindex, nofollow", "Cache-Control": "private, no-store" } });
+    return privateResponse(new NextResponse("Not found", { status: 404 }));
+  }
 
   let response = NextResponse.next({ request });
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
