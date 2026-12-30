@@ -85,3 +85,35 @@ test("script-API staging replacement is opt-in, version-bound, single-target and
   assert.equal((dashboardDeploy.match(/--force/g) || []).length, 1);
   assert.match(deploy, /npx --no-install cf deploy --prebuilt --mode staging --no-provision --force/);
 });
+
+// Evaluate the actual configuration with inert bindings; never contact Cloudflare.
+test("V1 dashboard uses identical configuration with isolated environment targets", async () => {
+  const stub = 'data:text/javascript,' + encodeURIComponent(
+    'export const defineConfig = x => x; export const defineWorker = x => x; export const bindings = {assets: () => ({type:"assets"}), worker: x => ({type:"service", ...x})};'
+  );
+  const source = cloudflare.replace('"cf/config"', JSON.stringify(stub));
+  const { default: config } = await import('data:text/javascript,' + encodeURIComponent(source));
+  const stage = config({ mode: "staging", isPreview: false }).worker;
+  const prod = config({ mode: "atlas-production", isPreview: false }).worker;
+  const { name: stageName, env: stageEnv, ...stageShared } = stage;
+  const { name: prodName, env: prodEnv, ...prodShared } = prod;
+  assert.deepEqual(stageShared, prodShared);
+  assert.equal(stageName, "atlas-dashboard-staging");
+  assert.equal(prodName, "atlas-dashboard");
+  assert.deepEqual(stageEnv, {
+    ASSETS: { type: "assets" }, OTYA_ID: { type: "service", worker: "oid-staging" },
+    OPOINT_API: { type: "service", worker: "atlas-api-staging" },
+  });
+  assert.deepEqual(prodEnv, {
+    ASSETS: { type: "assets" }, OTYA_ID: { type: "service", worker: "oid" },
+    OPOINT_API: { type: "service", worker: "opoint" },
+  });
+  for (const mode of ["development", "production", "test"]) {
+    assert.deepEqual(config({ mode, isPreview: false }).worker, stage);
+  }
+  assert.throws(() => config({ mode: "atlas-production", isPreview: true }), /cannot be previewed/);
+  assert.throws(() => config({ mode: "typo", isPreview: false }), /Unknown Atlas/);
+  assert.equal(prod.workersDev, false);
+  assert.equal(prod.previewUrls, false);
+  assert.equal(prod.domains, undefined);
+});
