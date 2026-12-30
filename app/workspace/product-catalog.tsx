@@ -51,9 +51,9 @@ export default function ProductCatalog({ companyId }: { companyId: string }) {
       <div><h2>Product catalog</h2><p>Find products and retail prices in your company.</p></div>
       <button className="button" disabled={scopedResult.state === "loading"} onClick={() => applySearch(query)}>Refresh</button>
     </div>
-    <form onSubmit={event=>{event.preventDefault();applySearch(search);}}>
-      <label htmlFor="catalog-search">Search by product, SKU or barcode</label>
-      <input id="catalog-search" type="search" value={search} maxLength={80} onChange={event=>setSearch(event.target.value)} placeholder="Enter or scan a barcode" />
+    <form className="toolbar atlas-workspace-form" onSubmit={event=>{event.preventDefault();applySearch(search);}}>
+      <div className="field atlas-search-field"><label htmlFor="catalog-search">Search by product, SKU or barcode</label>
+      <input className="input" id="catalog-search" type="search" value={search} maxLength={80} onChange={event=>setSearch(event.target.value)} placeholder="Enter or scan a barcode" /></div>
       <button className="button" type="submit">Search</button>
       {query && <button className="button" type="button" onClick={()=>{setSearch("");applySearch("");}}>Clear</button>}
     </form>
@@ -65,3 +65,4 @@ export default function ProductCatalog({ companyId }: { companyId: string }) {
       </tbody></table></div></>}
   </section>;
 }
+

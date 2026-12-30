@@ -8,6 +8,9 @@ import ProductCatalog from "./product-catalog";
 import PurchaseLookup from "./purchase-lookup";
 import FinanceControlPanel from "../../dashboard/app/workforce/finance-control-panel";
 import "./browser-views.css";
+import { LayoutDashboard, Package, ReceiptText, Wallet, Users, BriefcaseBusiness, Mail, ShieldCheck, Menu, ChevronRight, RefreshCw } from "lucide-react";
+import { workspaceDestinations, resolveWorkspaceSection, workspaceSectionHash, requireWorkspaceList, type WorkspaceSection } from "./workspace-navigation";
+import "./workspace-shell.css";
 import { workspaceRequestFeedback } from "./workspace-request-feedback";
 
 type Membership = {
@@ -72,10 +75,6 @@ async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   }
 }
 
-function getData<T>(reply: { data?: T }): T | undefined {
-  return reply.data;
-}
-
 export default function OtyaWorkspace() {
   const appearance = useWorkspaceAppearance();
   const [session, setSession] = useState<Session | null>(null);
@@ -89,6 +88,11 @@ export default function OtyaWorkspace() {
   const [staffAssignments, setStaffAssignments] = useState<StaffAssignment[]>([]);
   const [busy, setBusy] = useState(true);
   const [companyBusy, setCompanyBusy] = useState(false);
+  const [companyDataReady, setCompanyDataReady] = useState(false);
+  const [requestedSection, setRequestedSection] = useState("");
+  const [mobileNav, setMobileNav] = useState(false);
+  const sectionHeading = useRef<HTMLHeadingElement>(null);
+  const focusSection = useRef(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [inviteName, setInviteName] = useState("");
@@ -103,7 +107,6 @@ export default function OtyaWorkspace() {
   const [assignmentReason, setAssignmentReason] = useState("");
   const [assignmentReasons, setAssignmentReasons] = useState<Record<string, string>>({});
   const [activationReadiness, setActivationReadiness] = useState<ActivationReadiness | null>(null);
-  const [legalProfile, setLegalProfile] = useState<LegalProfile | null>(null);
   const [legalRegisteredName, setLegalRegisteredName] = useState("");
   const [legalForm, setLegalForm] = useState("UNKNOWN");
   const [incorporationStatus, setIncorporationStatus] = useState("UNVERIFIED");
@@ -121,32 +124,67 @@ export default function OtyaWorkspace() {
   const role = (membership?.role_key || "").toUpperCase();
   const canManageStaff = ["OWNER", "ADMIN"].includes(role);
   const canInvite = ["OWNER", "ADMIN"].includes(role);
+  const destinations = workspaceDestinations({
+    active: membership?.status === "ACTIVE",
+    manage: Boolean(membership && canManageStaff),
+    finance: ["OWNER", "ADMIN", "ACCOUNTANT", "AUDITOR"].includes(role),
+    setup: membership?.company_status === "SETUP",
+  });
+  const activeSection = resolveWorkspaceSection(requestedSection, destinations);
+  const activeDestination = destinations.find(item => item.id === activeSection)!;
+  useEffect(() => {
+    function syncLocation() { setRequestedSection(window.location.hash); }
+    syncLocation();
+    window.addEventListener("hashchange", syncLocation);
+    window.addEventListener("popstate", syncLocation);
+    return () => { window.removeEventListener("hashchange", syncLocation); window.removeEventListener("popstate", syncLocation); };
+  }, []);
+  useEffect(() => {
+    if (focusSection.current) {
+      focusSection.current = false;
+      sectionHeading.current?.focus();
+      window.scrollTo({top:0});
+    }
+  }, [activeSection]);
+  function navigate(section: WorkspaceSection) {
+    const hash = workspaceSectionHash(section);
+    if (window.location.hash !== hash) window.history.pushState(null, "", hash);
+    setMobileNav(false);
+    if (section === activeSection) { setRequestedSection(hash); sectionHeading.current?.focus(); return; }
+    focusSection.current = true;
+    setRequestedSection(hash);
+  }
+  const navigationIcons = { overview:LayoutDashboard, catalog:Package, purchases:ReceiptText, finance:Wallet, staff:Users, duties:BriefcaseBusiness, invitations:Mail, activation:ShieldCheck };
 
-  const loadCompany = useCallback(async (selectedCompanyId: string, selectedRole: string) => {
+  const loadCompany = useCallback(async (selectedCompanyId: string, selectedRole: string, companyStatus?: string) => {
     if (!selectedCompanyId) return;
     const generation = ++companyLoad.current;
     const current = () => companyLoad.current === generation;
     setCompanyBusy(true);
+    setCompanyDataReady(false);
     setError("");
+    let failed = false;
+    function reportFailure() { failed = true; if (current()) setError("Some workspace records are unavailable. Refresh to try again."); }
     const query = "?companyId=" + encodeURIComponent(selectedCompanyId);
     const requests: Promise<unknown>[] = [
-      api<{ data?: Branch[] }>("/api/otyapoint/workforce/branches" + query).then((r) => { if (current()) setBranches(getData(r) || []); }).catch((e) => { if (current()) { setBranches([]); setError(e.message); } }),
-      api<{ data?: Assignment[] }>("/api/otyapoint/workforce/my-assignments").then((r) => { if (current()) setAssignments((getData(r) || []).filter(item => item.company_id === selectedCompanyId)); }).catch((e) => { if (current()) { setAssignments([]); setError(e.message); } }),
+      api<{ data?: Branch[] }>("/api/otyapoint/workforce/branches" + query).then((r) => { if (current()) setBranches(requireWorkspaceList(r)); }).catch(() => { if (current()) { setBranches([]); reportFailure(); } }),
+      api<{ data?: Assignment[] }>("/api/otyapoint/workforce/my-assignments").then((r) => { if (current()) setAssignments((requireWorkspaceList(r)).filter(item => item.company_id === selectedCompanyId)); }).catch(() => { if (current()) { setAssignments([]); reportFailure(); } }),
     ];
     if (["OWNER", "ADMIN"].includes(selectedRole)) {
-      requests.push(api<{ data?: Staff[] }>("/api/otyapoint/workforce/staff" + query).then((r) => { if (current()) setStaff(getData(r) || []); }).catch((e) => { if (current()) { setStaff([]); setError(e.message); } }));
-      requests.push(api<{ data?: StaffAssignment[] }>("/api/otyapoint/workforce/assignments" + query).then((r) => { if (current()) setStaffAssignments(getData(r) || []); }).catch((e) => { if (current()) { setStaffAssignments([]); setError(e.message); } }));
+      requests.push(api<{ data?: Staff[] }>("/api/otyapoint/workforce/staff" + query).then((r) => { if (current()) setStaff(requireWorkspaceList(r)); }).catch(() => { if (current()) { setStaff([]); reportFailure(); } }));
+      requests.push(api<{ data?: StaffAssignment[] }>("/api/otyapoint/workforce/assignments" + query).then((r) => { if (current()) setStaffAssignments(requireWorkspaceList(r)); }).catch(() => { if (current()) { setStaffAssignments([]); reportFailure(); } }));
     } else {
       setStaff([]);
       setStaffAssignments([]);
     }
     if (["OWNER", "ADMIN"].includes(selectedRole)) {
-      requests.push(api<{ data?: Invitation[] }>("/api/otyapoint/workforce/invitations" + query).then((r) => { if (current()) setInvitations(getData(r) || []); }).catch((e) => { if (current()) { setInvitations([]); setError(e.message); } }));
-      requests.push(api<{ data: ActivationReadiness }>("/api/otyapoint/governance/activation-readiness" + query).then((r) => { if (current()) setActivationReadiness(r.data); }).catch((e) => { if (current()) { setActivationReadiness(null); setError(e.message); } }));
+      requests.push(api<{ data?: Invitation[] }>("/api/otyapoint/workforce/invitations" + query).then((r) => { if (current()) setInvitations(requireWorkspaceList(r)); }).catch(() => { if (current()) { setInvitations([]); reportFailure(); } }));
+    } else { setInvitations([]); }
+    if (["OWNER", "ADMIN"].includes(selectedRole) && companyStatus === "SETUP") {
+      requests.push(api<{ data: ActivationReadiness }>("/api/otyapoint/governance/activation-readiness" + query).then((r) => { if (current()) setActivationReadiness(r.data); }).catch(() => { if (current()) { setActivationReadiness(null); reportFailure(); } }));
       requests.push(api<{ data?: LegalProfile | null }>("/api/otyapoint/governance/legal-profile" + query).then((r) => {
         if (!current()) return;
         const profile = r.data || null;
-        setLegalProfile(profile);
         setLegalRegisteredName(profile?.registered_name || "");
         setLegalForm(profile?.legal_form || "UNKNOWN");
         setIncorporationStatus(profile?.incorporation_status || "UNVERIFIED");
@@ -155,14 +193,12 @@ export default function OtyaWorkspace() {
         setUraDocumentId(profile?.ura_document_id || "");
         setPdpoRegistrationStatus(profile?.pdpo_registration_status || "UNVERIFIED");
         setPdpoDocumentId(profile?.pdpo_document_id || "");
-      }).catch((e) => { if (current()) { setLegalProfile(null); setError(e.message); } }));
+      }).catch(() => { if (current()) { reportFailure(); } }));
     } else {
-      setInvitations([]);
       setActivationReadiness(null);
-      setLegalProfile(null);
     }
     await Promise.allSettled(requests);
-    if (current()) setCompanyBusy(false);
+    if (current()) { setCompanyBusy(false); setCompanyDataReady(!failed); }
   }, []);
 
   useEffect(() => {
@@ -182,7 +218,7 @@ export default function OtyaWorkspace() {
         try {
           const pending = await api<{ data?: PendingMembership[] }>("/api/otyapoint/pending-memberships");
           if (!cancelled) {
-            setPendingMemberships(getData(pending) || []);
+            setPendingMemberships(requireWorkspaceList(pending));
             setPendingMembershipsLoaded(true);
           }
         } catch {
@@ -201,7 +237,7 @@ export default function OtyaWorkspace() {
   }, []);
 
   useEffect(() => {
-    if (membership) void loadCompany(companyId, role);
+    if (membership) void loadCompany(companyId, role, membership?.company_status);
   }, [companyId, membership, role, loadCompany]);
 
   async function sendInvite(event: FormEvent<HTMLFormElement>) {
@@ -225,7 +261,7 @@ export default function OtyaWorkspace() {
       setInviteRole("CASHIER");
       setInviteBranch("");
       setNotice("Invitation created. Access remains pending until the person accepts and an owner/admin activates the membership.");
-      await loadCompany(companyId, role);
+      await loadCompany(companyId, role, membership?.company_status);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Could not create the invitation.");
     } finally {
@@ -248,7 +284,7 @@ export default function OtyaWorkspace() {
         body: JSON.stringify({ status, reason }),
       });
       setNotice("Staff membership status updated. Existing work assignments follow the server-side suspension and revocation rules.");
-      await loadCompany(companyId, role);
+      await loadCompany(companyId, role, membership?.company_status);
     } catch (reasonValue) {
       setError(reasonValue instanceof Error ? reasonValue.message : "Could not update staff access.");
     } finally {
@@ -288,7 +324,7 @@ export default function OtyaWorkspace() {
       setNotice(assignmentArea === "RETAIL"
         ? "Retail work access assigned. It does not grant Mobile Money access."
         : "Mobile Money work access assigned separately from Retail access.");
-      await loadCompany(companyId, role);
+      await loadCompany(companyId, role, membership?.company_status);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Could not create the work-area assignment.");
     } finally {
@@ -311,7 +347,7 @@ export default function OtyaWorkspace() {
         body: JSON.stringify({ status, reason }),
       });
       setNotice("Work-area assignment updated. This change is audited separately from the staff membership.");
-      await loadCompany(companyId, role);
+      await loadCompany(companyId, role, membership?.company_status);
     } catch (reasonValue) {
       setError(reasonValue instanceof Error ? reasonValue.message : "Could not update the work-area assignment.");
     } finally {
@@ -329,7 +365,7 @@ export default function OtyaWorkspace() {
         body: JSON.stringify({ reason: "Revoked by an authorized company manager." }),
       });
       setNotice("Pending invitation revoked.");
-      await loadCompany(companyId, role);
+      await loadCompany(companyId, role, membership?.company_status);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Could not revoke the invitation.");
     } finally {
@@ -344,7 +380,7 @@ export default function OtyaWorkspace() {
     setNotice("");
     setCompanyBusy(true);
     try {
-      const reply = await api<{ data?: LegalProfile }>(
+      await api<{ data?: LegalProfile }>(
         "/api/otyapoint/governance/legal-profile?companyId=" + encodeURIComponent(companyId),
         {
           method: "PUT",
@@ -361,9 +397,8 @@ export default function OtyaWorkspace() {
           }),
         },
       );
-      setLegalProfile(reply.data || null);
       setNotice("Company legal profile saved. Registration claims remain evidence-gated and must be independently verified.");
-      await loadCompany(companyId, role);
+      await loadCompany(companyId, role, membership?.company_status);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Could not save the company legal profile.");
     } finally {
@@ -388,7 +423,7 @@ export default function OtyaWorkspace() {
       window.location.reload();
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Company activation was blocked by its readiness checks.");
-      await loadCompany(companyId, role);
+      await loadCompany(companyId, role, membership?.company_status);
     } finally {
       setCompanyBusy(false);
     }
@@ -412,19 +447,31 @@ export default function OtyaWorkspace() {
         <div style={brandRow}><img src="/otya-master-icon.png" alt="" width={42} height={42} className="opoint-workspace-brand-mark"/><div><strong>Atlas</strong><div style={smallMuted}>{session.sandbox ? "SANDBOX — TEST DATA ONLY" : "BUSINESS WORKSPACE"}</div></div></div>
         <div className="opoint-workspace-account" style={account}>
           <WorkspaceAppearanceControl/>
-          <span style={smallMuted}>{session.user.email}</span>
+          <span style={smallMuted}>{session.sandbox ? "Sandbox owner" : session.user.email}</span>
           <button onClick={logout} style={secondaryButton}>Sign out</button>
         </div>
       </header>
-      <section className="opoint-workspace-content" style={content} aria-busy={companyBusy}>
+      <div className="atlas-workspace-shell">
+      {membership && <aside className="atlas-workspace-sidebar">
+        <div className="atlas-sidebar-company"><span>Workspace</span><strong>{membership.company_name || membership.company_slug || "Otya"}</strong><small>{role.replace(/_/g," ").toLowerCase()} · {membership.branch_name || "Company access"}</small></div>
+        <button type="button" className="atlas-mobile-nav" aria-expanded={mobileNav} aria-controls="atlas-workspace-navigation" onClick={()=>setMobileNav(open=>!open)}><Menu size={20}/> {activeDestination.label}<ChevronRight size={16}/></button>
+        <nav id="atlas-workspace-navigation" className={"atlas-workspace-nav" + (mobileNav ? " is-open" : "")} aria-label="Business navigation">
+          {Array.from(new Set(destinations.map(item=>item.group))).map(group=><div className="atlas-nav-group" key={group}>
+            <p>{group}</p>
+            {destinations.filter(item=>item.group===group).map(item=>{const Icon=navigationIcons[item.id];return <a key={item.id} href={workspaceSectionHash(item.id)} aria-current={activeSection===item.id?"page":undefined} onClick={event=>{if(event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;event.preventDefault();navigate(item.id);}}><Icon size={19} aria-hidden="true"/><span>{item.label}</span>{activeSection===item.id&&<ChevronRight size={16} aria-hidden="true"/>}</a>;})}
+          </div>)}
+        </nav>
+      </aside>}
+      <section className="opoint-workspace-content atlas-workspace-main" aria-busy={companyBusy}>
         <div className="opoint-workspace-intro" style={intro}>
-          <div><p style={eyebrow}>COMPANY OPERATIONS</p><h1>Good to see you</h1><p style={muted}>Your access is determined by company membership, branch scope and separate work assignments.</p></div>
+          <div><p className="atlas-breadcrumb">Atlas <ChevronRight size={14} aria-hidden="true"/> {membership ? activeDestination.group : "Access"}</p><h1 ref={sectionHeading} tabIndex={-1}>{membership ? activeDestination.label : "Your workspace"}</h1><p style={muted}>{membership ? activeDestination.description : "Sign in with your Otya account to access company operations."}</p></div>
+          {membership && <button className="atlas-refresh" disabled={companyBusy} onClick={()=>void loadCompany(companyId,role,membership.company_status)}><RefreshCw size={16} aria-hidden="true"/> {companyBusy?"Refreshing…":"Refresh"}</button>}
           {session.memberships.length > 1 && (
             <select aria-label="Active company" disabled={companyBusy} value={companyId} onChange={(e) => {
               companyLoad.current++;
-              setCompanyBusy(true);
+              setCompanyBusy(true); setCompanyDataReady(false); navigate("overview");
               setBranches([]); setStaff([]); setInvitations([]); setAssignments([]); setStaffAssignments([]);
-              setActivationReadiness(null); setLegalProfile(null);
+              setActivationReadiness(null);
               setLegalRegisteredName(""); setLegalForm("UNKNOWN"); setIncorporationStatus("UNVERIFIED"); setIncorporationDocumentId("");
               setUraRegistrationStatus("UNVERIFIED"); setUraDocumentId(""); setPdpoRegistrationStatus("UNVERIFIED"); setPdpoDocumentId("");
               setAssignmentStaff(""); setAssignmentBranch(""); setAssignmentReason(""); setAssignmentReasons({});
@@ -439,7 +486,7 @@ export default function OtyaWorkspace() {
         {error && <div role="alert" style={errorBox}>{error}</div>}
         {notice && <div role="status" style={noticeBox}>{notice}</div>}
 
-        {pendingMemberships.length > 0 && (
+        {(activeSection === "overview" || !membership) && pendingMemberships.length > 0 && (
           <section style={panel}>
             <div style={sectionHeader}>
               <div><p style={eyebrow}>INVITATIONS</p><h2>Accepted, awaiting activation</h2><p style={muted}>These company memberships are pending review. They become active only after an Owner or Administrator approves them.</p></div>
@@ -479,21 +526,25 @@ export default function OtyaWorkspace() {
           </section>
         ) : membership ? (
           <>
-            <nav className="opoint-workspace-jump" aria-label="Company workspace sections">
-              <a href="#workspace-overview">Overview</a>
-              {canManageStaff && membership.company_status === "SETUP" && <a href="#workspace-activation">Operational readiness</a>}
-              {membership.status === "ACTIVE" && <><a href="#workspace-catalog">Product catalogue</a><a href="#workspace-purchases">Purchase verification</a></>}
-              {membership.status === "ACTIVE" && ["OWNER", "ADMIN", "ACCOUNTANT", "AUDITOR"].includes(role) && <a href="#workspace-finance">Finance</a>}
-              {canManageStaff && <><a href="#workspace-staff">Staff</a><a href="#workspace-duties">Work assignments</a></>}
-              {canInvite && <a href="#workspace-invitations">Invitations</a>}
-            </nav>
-            <section id="workspace-overview" tabIndex={-1} style={grid}>
-              <article style={panel}><p style={eyebrow}>COMPANY</p><h2>{membership.company_name || membership.company_slug || "Your company"}</h2><p style={muted}>Role: {role || "Staff"} · {membership.branch_name || "Company-wide / assigned branch scope"}</p><p style={smallMuted}>Company status: {membership.company_status || "UNKNOWN"}</p></article>
-              <article style={panel}><p style={eyebrow}>YOUR WORK AREAS</p>{assignments.length ? assignments.map((item) => <div key={item.id} style={assignmentRow}><strong>{item.work_area.replace(/_/g, " ")}</strong><span style={smallMuted}>{item.duty_role} · {item.branch_name || "Assigned branch"}</span></div>) : <p style={muted}>No active work-area assignment is linked to this account.</p>}</article>
-              <article style={panel}><p style={eyebrow}>BRANCH ACCESS</p>{branches.length ? branches.map((item) => <div key={item.id} style={assignmentRow}><strong>{item.name}</strong><span style={smallMuted}>{[item.town_council, item.district].filter(Boolean).join(", ")}</span></div>) : <p style={muted}>No active branch is available in your current scope.</p>}</article>
-            </section>
+            {activeSection === "overview" && <section id="workspace-overview" tabIndex={-1} className="atlas-home">
+              {session.sandbox && <div className="atlas-sandbox-notice"><ShieldCheck size={20} aria-hidden="true"/><div><strong>Sandbox · Test data only</strong><p>Real customer payments and production records are not affected here.</p></div></div>}
+              <div className="atlas-home-heading"><div><h2>{membership.company_name || membership.company_slug || "Otya"}</h2><p style={muted}>Your business workspace</p></div><span className="atlas-status">{membership.company_status === "ACTIVE" ? "Active" : membership.company_status === "SETUP" ? "Readiness review" : "Status unavailable"}</span></div>
+              <div className="atlas-kpis">
+                <article><span>Accessible branches</span><strong>{companyDataReady ? branches.length : "—"}</strong><small>{companyDataReady ? "Available to you" : "Loading or unavailable"}</small></article>
+                <article><span>Your work assignments</span><strong>{companyDataReady ? assignments.length : "—"}</strong><small>{companyDataReady ? "Assigned work areas" : "Loading or unavailable"}</small></article>
+                {canManageStaff && <article><span>Active staff</span><strong>{companyDataReady ? staff.filter(person=>person.membership_status==="ACTIVE").length : "—"}</strong><small>{companyDataReady ? "Company memberships" : "Loading or unavailable"}</small></article>}
+                {canInvite && <article><span>Pending invitations</span><strong>{companyDataReady ? invitations.filter(item=>item.status==="PENDING").length : "—"}</strong><small>{companyDataReady ? "Awaiting acceptance" : "Loading or unavailable"}</small></article>}
+              </div>
+              <section className="atlas-home-card"><h2>Business areas</h2><div className="atlas-action-grid">
+                {destinations.filter(item=>item.id!=="overview").map(item=>{const Icon=navigationIcons[item.id];return <a className="atlas-action" key={item.id} href={workspaceSectionHash(item.id)} onClick={event=>{if(event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;event.preventDefault();navigate(item.id);}}><span className="atlas-action-icon"><Icon size={22} aria-hidden="true"/></span><span><strong>{item.label}</strong><small>{item.description}</small></span><ChevronRight size={18} aria-hidden="true"/></a>;})}
+              </div></section>
+              <div className="atlas-home-details">
+                <section className="atlas-home-card"><h2>Branch access</h2>{!companyDataReady ? <p style={muted}>Branch information is loading or unavailable.</p> : branches.length ? branches.map(item=><div key={item.id} style={assignmentRow}><strong>{item.name}</strong><span style={smallMuted}>{[item.town_council,item.district].filter(Boolean).join(", ")}</span></div>):<p style={muted}>No active branches available to you.</p>}</section>
+                <section className="atlas-home-card"><h2>Your permissions</h2><p style={muted}>Role: <strong>{role.replace(/_/g," ").toLowerCase() || "Staff"}</strong></p>{!companyDataReady ? <p style={muted}>Assignments are loading or unavailable.</p>:assignments.length ? assignments.map(item=><div key={item.id} style={assignmentRow}><strong>{item.work_area.replace(/_/g," ")}</strong><span style={smallMuted}>{item.duty_role} · {item.branch_name || "Assigned branch"}</span></div>):<p style={muted}>No separate work-area assignments. Company permissions still apply.</p>}</section>
+              </div>
+            </section>}
 
-            {canManageStaff && membership.company_status === "SETUP" && <section id="workspace-activation" tabIndex={-1} style={panel}>
+            {activeSection === "activation" && canManageStaff && membership.company_status === "SETUP" && <section id="workspace-activation" tabIndex={-1} style={panel}>
               <div style={sectionHeader}>
                 <div><p style={eyebrow}>COMPANY ACTIVATION</p><h2>Complete setup before operations</h2><p style={muted}>The company remains in SETUP until its legal profile and compliance review are resolved. Staff, invitations, branches and work assignments can be prepared, but operational writes remain blocked.</p></div>
                 <span style={counter}>{activationReadiness?.readyToActivate ? "READY" : "SETUP"}</span>
@@ -552,16 +603,16 @@ export default function OtyaWorkspace() {
               <p style={muted}>Do not mark a registration as registered unless a corresponding verified document is on file. Select NOT_APPLICABLE only after confirming the classification is genuinely not applicable.</p>
             </section>}
 
-            {membership.status === "ACTIVE" && <div className="opoint-browser-views">
-              <div id="workspace-catalog" tabIndex={-1}><ProductCatalog key={companyId} companyId={companyId}/></div>
-              <div id="workspace-purchases" tabIndex={-1}><PurchaseLookup key={companyId} companyId={companyId} branches={branches} defaultBranch={membership.branch_id}/></div>
-              {["OWNER", "ADMIN", "ACCOUNTANT", "AUDITOR"].includes(role) && <div id="workspace-finance" tabIndex={-1}><FinanceControlPanel key={companyId} companyId={companyId} endpoint="/api/otyapoint/browser-views"/></div>}
+            {membership.status === "ACTIVE" && ["catalog","purchases","finance"].includes(activeSection) && <div className="opoint-browser-views">
+              {activeSection === "catalog" && <div id="workspace-catalog" tabIndex={-1}><ProductCatalog key={companyId} companyId={companyId}/></div>}
+              {activeSection === "purchases" && <div id="workspace-purchases" tabIndex={-1}><PurchaseLookup key={companyId} companyId={companyId} branches={branches} defaultBranch={membership.branch_id}/></div>}
+              {activeSection === "finance" && ["OWNER", "ADMIN", "ACCOUNTANT", "AUDITOR"].includes(role) && <div id="workspace-finance" tabIndex={-1}><FinanceControlPanel key={companyId} companyId={companyId} endpoint="/api/otyapoint/browser-views"/></div>}
             </div>}
 
-            {canManageStaff && <section id="workspace-staff" tabIndex={-1} style={panel}>
-              <div style={sectionHeader}><div><p style={eyebrow}>WORKFORCE</p><h2>Staff directory</h2><p style={muted}>Company membership and access status. Retail and Mobile Money duties are assigned separately.</p></div><span style={counter}>{staff.length} staff</span></div>
-              {staff.length === 0 ? <p style={muted}>No staff memberships were returned for this company scope.</p> : (
-                <div style={tableWrap}><table style={table}><thead><tr><th>STAFF</th><th>ROLE</th><th>BRANCH</th><th>MEMBERSHIP</th><th>ACCESS CONTROL</th></tr></thead><tbody>
+            {activeSection === "staff" && canManageStaff && <section id="workspace-staff" tabIndex={-1} style={panel}>
+              <div style={sectionHeader}><div><p style={eyebrow}>WORKFORCE</p><h2>Staff directory</h2><p style={muted}>Company membership and access status. Retail and Mobile Money duties are assigned separately.</p></div><span style={counter}>{companyDataReady ? staff.length : "—"} staff</span></div>
+              {!companyDataReady ? <p role="status" style={muted}>Staff records are loading or unavailable. Return to Overview to refresh.</p> : staff.length === 0 ? <p style={muted}>No staff memberships were returned for this company scope.</p> : (
+                <div style={tableWrap} tabIndex={0} role="region" aria-label="Scrollable business records"><table style={table}><thead><tr><th scope="col">STAFF</th><th scope="col">ROLE</th><th scope="col">BRANCH</th><th scope="col">MEMBERSHIP</th><th scope="col">ACCESS CONTROL</th></tr></thead><tbody>
                   {staff.map((person) => <tr key={person.membership_id}>
                     <td><strong>{person.display_name}</strong><div style={smallMuted}>{person.email}</div></td>
                     <td>{person.role_key}</td><td>{person.branch_name || "—"}</td><td>{person.membership_status}</td>
@@ -578,20 +629,20 @@ export default function OtyaWorkspace() {
               )}
             </section>}
 
-            {canManageStaff && <section id="workspace-duties" tabIndex={-1} style={panel}>
-              <div style={sectionHeader}><div><p style={eyebrow}>DUTY SEPARATION</p><h2>Retail and Mobile Money assignments</h2><p style={muted}>A staff job title alone does not grant access. Assign each work area independently.</p></div><span style={counter}>{staffAssignments.length} assignments</span></div>
+            {activeSection === "duties" && canManageStaff && <section id="workspace-duties" tabIndex={-1} style={panel}>
+              <div style={sectionHeader}><div><p style={eyebrow}>DUTY SEPARATION</p><h2>Retail and Mobile Money assignments</h2><p style={muted}>A staff job title alone does not grant access. Assign each work area independently.</p></div><span style={counter}>{companyDataReady ? staffAssignments.length : "—"} assignments</span></div>
               <form onSubmit={createWorkAssignment} style={inviteGrid}>
                 <label style={field}>Active staff member<select required value={assignmentStaff} onChange={(e) => setAssignmentStaff(e.target.value)} style={textInput}><option value="">Select staff</option>{assignableStaff.map((person) => <option key={person.membership_id} value={person.membership_id}>{person.display_name} · {person.role_key}</option>)}</select></label>
                 <label style={field}>Branch<select required value={assignmentBranch} onChange={(e) => setAssignmentBranch(e.target.value)} style={textInput}><option value="">Select branch</option>{branches.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
                 <label style={field}>Work area<select value={assignmentArea} onChange={(e) => setAssignmentArea(e.target.value)} style={textInput}><option value="RETAIL">Retail</option><option value="MOBILE_MONEY">Mobile Money</option></select></label>
                 <label style={field}>Duty level<select value={assignmentDuty} onChange={(e) => setAssignmentDuty(e.target.value)} style={textInput}><option value="OPERATOR">Operator</option><option value="SUPERVISOR">Supervisor</option><option value="APPROVER">Approver</option><option value="VIEWER">Viewer</option></select></label>
                 <label style={field}>Reason<input required minLength={4} maxLength={300} value={assignmentReason} onChange={(e) => setAssignmentReason(e.target.value)} style={textInput} placeholder="Why is this duty assigned?"/></label>
-                <button type="submit" disabled={companyBusy || assignableStaff.length === 0 || branches.length === 0} style={primaryButton}>{companyBusy ? "Saving…" : "Assign work area"}</button>
+                <button type="submit" disabled={companyBusy || !companyDataReady || assignableStaff.length === 0 || branches.length === 0} style={primaryButton}>{companyBusy ? "Saving…" : "Assign work area"}</button>
               </form>
               <div style={{ marginTop: 20 }}>
                 <h3 style={subheading}>Current company work-area assignments</h3>
-                {staffAssignments.length === 0 ? <p style={muted}>No work-area assignments have been configured for this company yet.</p> : (
-                  <div style={tableWrap}><table style={table}><thead><tr><th>STAFF</th><th>WORK AREA</th><th>DUTY</th><th>BRANCH</th><th>STATUS</th><th>CONTROL</th></tr></thead><tbody>
+                {!companyDataReady ? <p role="status" style={muted}>Assignment records are loading or unavailable.</p> : staffAssignments.length === 0 ? <p style={muted}>No work-area assignments have been configured for this company yet.</p> : (
+                  <div style={tableWrap} tabIndex={0} role="region" aria-label="Scrollable business records"><table style={table}><thead><tr><th scope="col">STAFF</th><th scope="col">WORK AREA</th><th scope="col">DUTY</th><th scope="col">BRANCH</th><th scope="col">STATUS</th><th scope="col">CONTROL</th></tr></thead><tbody>
                     {staffAssignments.map((item) => <tr key={item.id}>
                       <td><strong>{item.display_name}</strong><div style={smallMuted}>{item.email}</div></td>
                       <td>{item.work_area === "MOBILE_MONEY" ? "Mobile Money" : "Retail"}</td><td>{item.duty_role}</td><td>{item.branch_name}</td><td>{item.status}</td>
@@ -607,7 +658,7 @@ export default function OtyaWorkspace() {
               </div>
             </section>}
 
-            {canInvite && <section id="workspace-invitations" tabIndex={-1} style={panel}>
+            {activeSection === "invitations" && canInvite && <section id="workspace-invitations" tabIndex={-1} style={panel}>
               <div style={sectionHeader}><div><p style={eyebrow}>ONBOARDING</p><h2>Invite a staff member</h2><p style={muted}>An invitation does not grant access. New memberships start pending.</p></div></div>
               <form onSubmit={sendInvite} style={inviteGrid}>
                 <label style={field}>Full name<input required minLength={2} maxLength={120} value={inviteName} onChange={(e) => setInviteName(e.target.value)} style={textInput}/></label>
@@ -617,18 +668,19 @@ export default function OtyaWorkspace() {
                   {role === "OWNER" && <option value="ADMIN">Administrator</option>}
                 </select></label>
                 <label style={field}>Branch<select value={inviteBranch} onChange={(e) => setInviteBranch(e.target.value)} style={textInput}><option value="">Company / to be assigned</option>{branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select></label>
-                <button type="submit" disabled={companyBusy} style={primaryButton}>{companyBusy ? "Saving…" : "Send invitation"}</button>
+                <button type="submit" disabled={companyBusy || !companyDataReady} style={primaryButton}>{companyBusy ? "Saving…" : "Send invitation"}</button>
               </form>
               <div style={{ marginTop: 20 }}><h3 style={subheading}>Recent invitations</h3>
-                {invitations.length === 0 ? <p style={muted}>No invitations yet.</p> : <div style={tableWrap}><table style={table}><thead><tr><th>INVITEE</th><th>ROLE</th><th>BRANCH</th><th>DELIVERY</th><th>STATUS</th><th></th></tr></thead><tbody>
+                {!companyDataReady ? <p role="status" style={muted}>Invitation records are loading or unavailable.</p> : invitations.length === 0 ? <p style={muted}>No invitations yet.</p> : <div style={tableWrap} tabIndex={0} role="region" aria-label="Scrollable business records"><table style={table}><thead><tr><th scope="col">INVITEE</th><th scope="col">ROLE</th><th scope="col">BRANCH</th><th scope="col">DELIVERY</th><th scope="col">STATUS</th><th scope="col"></th></tr></thead><tbody>
                   {invitations.map((invite) => <tr key={invite.id}><td><strong>{invite.display_name}</strong><div style={smallMuted}>{invite.email}</div></td><td>{invite.role_key}</td><td>{invite.branch_name || "—"}</td><td>{invite.delivery_status}</td><td>{invite.status}</td><td>{invite.status === "PENDING" && <button disabled={companyBusy} onClick={() => void revokeInvitation(invite)} style={dangerButton}>Revoke</button>}</td></tr>)}
                 </tbody></table></div>}
               </div>
             </section>}
           </>
         ) : null}
-        <div style={bottomNote}>Operational access is enforced on the server. This dashboard does not grant provider access or enable payment execution.</div>
+        {session.sandbox && <p className="atlas-footer">Atlas sandbox · Production execution is disabled.</p>}
       </section>
+      </div>
     </main>
   );
 }
@@ -642,7 +694,6 @@ const content: CSSProperties = { maxWidth: 1300, margin: "0 auto", padding: "32p
 const intro: CSSProperties = { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 18, marginBottom: 22 };
 const eyebrow: CSSProperties = { color: "var(--workspace-accent)", fontSize: 9, letterSpacing: 1.4, fontWeight: 800, marginBottom: 8 };
 const muted: CSSProperties = { color: "var(--workspace-muted)", fontSize: 14, lineHeight: 1.65, marginTop: 7 };
-const grid: CSSProperties = { display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(min(100%,250px),1fr))", gap: 14, marginBottom: 16 };
 const panel: CSSProperties = { border: "1px solid var(--workspace-border)", borderRadius: 16, background: "var(--workspace-panel)", padding: "clamp(16px, 2.5vw, 24px)", marginBottom: 16, minWidth: 0 };
 const assignmentRow: CSSProperties = { display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, borderTop: "1px solid var(--workspace-border)", padding: "10px 0" };
 const select: CSSProperties = { background: "var(--workspace-panel)", color: "var(--workspace-text)", border: "1px solid var(--workspace-control-border)", borderRadius: 8, padding: 10, minWidth: 210 };
@@ -661,6 +712,6 @@ const primaryButton: CSSProperties = { border: 0, borderRadius: 8, background: "
 const secondaryButton: CSSProperties = { border: "1px solid var(--workspace-control-border)", background: "transparent", color: "var(--workspace-ink)", borderRadius: 7, padding: "8px 10px", fontSize: 12, minHeight: 40, fontWeight: 700 };
 const link: CSSProperties = { color: "var(--workspace-accent)" };
 const subheading: CSSProperties = { fontSize: 12, marginBottom: 10 };
-const bottomNote: CSSProperties = { color: "var(--workspace-subtle)", fontSize: 10, textAlign: "center", padding: "10px 0 25px" };
 const errorBox: CSSProperties = { color: "var(--workspace-danger)", background: "var(--workspace-danger-bg)", border: "1px solid var(--workspace-danger-line)", borderRadius: 8, padding: 11, fontSize: 12, marginBottom: 12 };
 const noticeBox: CSSProperties = { color: "var(--workspace-notice)", background: "var(--workspace-notice-bg)", border: "1px solid var(--workspace-notice-line)", borderRadius: 8, padding: 11, fontSize: 12, lineHeight: 1.5, marginBottom: 12 };
+

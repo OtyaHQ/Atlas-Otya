@@ -46,15 +46,20 @@ test("workspace session preserves cookies before returning 503 for transient OID
   assert.match(runtime.slice(transientGuard, invalidGuard), /identity_service_unavailable/);
 });
 
-test("workspace section shortcuts follow the same membership and role checks as their targets", () => {
+test("workspace navigation resolves only destinations allowed by the same membership and role checks as their targets", async () => {
   const source = readFileSync(new URL("../app/workspace/workspace-client.tsx", import.meta.url), "utf8");
-  for (const id of ["overview", "activation", "catalog", "finance", "staff", "duties", "invitations"]) {
-    assert.ok(source.includes('href="#workspace-' + id + '"'));
-    assert.ok(source.includes('id="workspace-' + id + '"'));
+  const {workspaceDestinations,resolveWorkspaceSection,workspaceSectionHash}=await import("../app/workspace/workspace-navigation.ts");
+  const all=workspaceDestinations({active:true,manage:true,finance:true,setup:true});
+  for (const destination of all) {
+    assert.ok(source.includes('id="workspace-' + destination.id + '"'));
+    assert.equal(resolveWorkspaceSection(workspaceSectionHash(destination.id),all),destination.id);
   }
-  assert.ok(source.includes('membership.status === "ACTIVE" && ["OWNER", "ADMIN", "ACCOUNTANT", "AUDITOR"].includes(role) && <a href="#workspace-finance"'));
-  assert.ok(source.includes('canManageStaff && <><a href="#workspace-staff"'));
-  assert.ok(source.includes('canInvite && <a href="#workspace-invitations"'));
+  assert.match(source,/membership\.status === "ACTIVE" && \["catalog","purchases","finance"\]/);
+  assert.match(source,/activeSection === "finance" && \["OWNER", "ADMIN", "ACCOUNTANT", "AUDITOR"\]\.includes\(role\)/);
+  assert.match(source,/activeSection === "staff" && canManageStaff/);
+  assert.match(source,/activeSection === "invitations" && canInvite/);
+  const staff=workspaceDestinations({active:true,manage:false,finance:false,setup:false});
+  for(const id of ["finance","staff","duties","invitations","activation"])assert.equal(resolveWorkspaceSection("#workspace-"+id,staff),"overview");
 });
 
 
@@ -62,3 +67,4 @@ test("valid rotation returns both credentials; blank access is transient", async
   assert.deepEqual(await parseRefreshResponse(Response.json({access_token:"renewed",refresh_token:"rotated"})), {kind:"success",accessToken:"renewed",refreshToken:"rotated"});
   assert.deepEqual(await parseRefreshResponse(Response.json({access_token:"  "})), {kind:"transient"});
 });
+

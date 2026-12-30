@@ -24,7 +24,7 @@
     "test:legacy-products-bridge": "node --test tests/legacy-products-bridge.test.mjs",
     "test:quickteller": "node --test cloudflare-api/tests/quickteller-business-sandbox.test.mjs cloudflare-api/tests/quickteller-auth-route.test.mjs",
     "test:branding": "node --test tests/permanent-branding-contract.test.mjs tests/atlas-entry-contract.test.mjs",
-    "test:workspace-refresh": "node --test tests/otya-workspace-refresh-contract.test.mjs tests/otya-workspace-runtime-safety.test.mjs",
+    "test:workspace-refresh": "node --test tests/otya-workspace-refresh-contract.test.mjs tests/otya-workspace-runtime-safety.test.mjs tests/workspace-navigation.test.mjs",
     "test:workspace-routes": "node --test tests/otya-workspace-route-contract.test.mjs tests/workspace-appearance-contract.test.mjs",
     "dashboard:dev": "npm --prefix dashboard run dev",
     "dashboard:build": "npm --prefix dashboard run build",
@@ -68,3 +68,4 @@
   },
   "type": "module"
 }
+

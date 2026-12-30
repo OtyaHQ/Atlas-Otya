@@ -29,6 +29,41 @@ async function boundedJson(response: Response): Promise<unknown> {
   }
 }
 
+// The internal API already verifies the immutable receipt against the ledger.
+ // Revalidate and project the public document here; never forward arbitrary keys.
+function projectPrintableReceipt(input: unknown, record: Record<string, unknown>, safeItems: Array<{name:string;quantity:number;unitPrice:number;total:number}>) {
+  if (!input || typeof input !== "object" || Array.isArray(input) ||
+      record.paymentState !== "CASH_RECORDED" || record.saleStatus !== "COMPLETED" ||
+      record.receiptStatus !== "ISSUED" || record.paymentMethod !== "CASH") return null;
+  const doc = input as Record<string, unknown>;
+  const money = (v: unknown): v is number => typeof v === "number" && Number.isSafeInteger(v) && v >= 0;
+  const text = (v: unknown, max: number): v is string => typeof v === "string" && v.trim().length > 0 && v.length <= max && !/[\u0000-\u001f\u007f]/.test(v);
+  const { reference, companyName, branchName, issuedAt, currency, paymentMethod, subtotal, discount, tax, total, items } = doc;
+  if (!text(reference,80) || reference !== record.receiptNumber || !text(companyName,160) ||
+      !text(branchName,160) || branchName !== record.branchName || !text(issuedAt,35) ||
+      !/^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z?$/.test(issuedAt) ||
+      !Number.isFinite(Date.parse(issuedAt.replace(" ","T")+(issuedAt.endsWith("Z")?"":"Z"))) ||
+      currency !== "UGX" || paymentMethod !== "CASH" ||
+      !money(subtotal)||!money(discount)||!money(tax)||!money(total)||total<=0||total!==record.totalAmount||
+      discount>subtotal||subtotal-discount+tax!==total||!Array.isArray(items)||items.length===0||items.length>200||items.length!==safeItems.length) return null;
+  const projected: Array<{name:string;quantity:number;unitPrice:number;discount:number;total:number}> = [];
+  let grossTotal=0, discountTotal=0;
+  for (const item of items) {
+    if (!item || typeof item !== "object" || Array.isArray(item)) return null;
+    const {name,quantity,unitPrice,discount:lineDiscount,total:lineTotal}=item;
+    if(!text(name,300)||!money(quantity)||quantity===0||!money(unitPrice)||!money(lineDiscount)||!money(lineTotal)) return null;
+    const gross=quantity*unitPrice;
+    if(!money(gross)||lineDiscount>gross||gross-lineDiscount!==lineTotal) return null;
+    grossTotal+=gross;discountTotal+=lineDiscount;
+    if(!money(grossTotal)||!money(discountTotal))return null;
+    projected.push({name,quantity,unitPrice,discount:lineDiscount,total:lineTotal});
+  }
+  const fingerprint=(item:{name:string;quantity:number;unitPrice:number;total:number})=>JSON.stringify([item.name,item.quantity,item.unitPrice,item.total]);
+  const expected=safeItems.map(fingerprint).sort();
+  if(grossTotal!==subtotal||discountTotal!==discount||projected.map(fingerprint).sort().some((v,i)=>v!==expected[i])) return null;
+  return {reference,companyName,branchName,issuedAt,currency,paymentMethod,subtotal,discount,tax,total,items:projected};
+}
+
 export async function readBrowserView(request: Request): Promise<Response> {
   if (request.method !== "GET") return jsonResponse({ error: "method_not_allowed" }, 405);
   const url = new URL(request.url);
@@ -120,9 +155,10 @@ export async function readBrowserView(request: Request): Promise<Response> {
             !Number.isSafeInteger(item.total) || item.total < 0) throw new Error("invalid_purchase_item");
         return { sku:item.sku, name:item.name, quantity:item.quantity, unitPrice:item.unitPrice, total:item.total };
       });
+      const customerReceipt = projectPrintableReceipt(record.customerReceipt, record, safeItems);
       return jsonResponse({ data: { receiptNumber, saleStatus, currency, totalAmount,
         completedAt: typeof completedAt === "string" ? completedAt : null, branchName, customerLinked, receiptStatus,
-        paymentState, paymentMethod: typeof paymentMethod === "string" ? paymentMethod : null, items: safeItems } }, 200, session.cookieHeaders);
+        paymentState, paymentMethod: typeof paymentMethod === "string" ? paymentMethod : null, items: safeItems, ...(customerReceipt ? { customerReceipt } : {}) } }, 200, session.cookieHeaders);
     }
     if (view === "recent-purchases" && Array.isArray(data)) {
       const visible = data.map(row => {
@@ -152,3 +188,4 @@ export async function readBrowserView(request: Request): Promise<Response> {
     return jsonResponse({ error: "company_response_invalid" }, 502, session.cookieHeaders);
   }
 }
+
