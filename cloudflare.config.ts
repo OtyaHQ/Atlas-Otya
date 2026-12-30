@@ -13,7 +13,7 @@ const production = {
   business: { worker: "opoint" },
 };
 
-export default defineConfig(({ mode, isPreview }) => {
+export default defineConfig(({ mode = "staging", isPreview }) => {
   if (!["development", "production", "staging", "atlas-production", "test"].includes(mode)) {
     throw new Error("Unknown Atlas dashboard build mode");
   }
