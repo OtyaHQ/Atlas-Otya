@@ -1,6 +1,9 @@
 name = "atlas-api-staging"
 main = "backend/src/staging-entrypoint.mjs"
 compatibility_date = "2026-11-11"
+# Send global fetches through the public edge, not private-origin routing.
+# Existing OID service binding and private API ingress remain unchanged.
+compatibility_flags = ["global_fetch_strictly_public"]
 # The dashboard reaches this API only through a Cloudflare service binding.
 # Do not expose a public workers.dev endpoint or custom domain.
 workers_dev = false
@@ -44,3 +47,4 @@ migrations_dir = "backend/schema/migrations"
 [[services]]
 binding = "OID"
 service = "oid-staging"
+

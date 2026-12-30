@@ -5,6 +5,11 @@ const disabled = ["PAYMENT_EXECUTION_ENABLED","PROVIDER_EXECUTION_ENABLED","AI_E
 const requireThat = (ok, reason) => { if(!ok) throw new Error(reason); };
 const uuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/;
 const issuerPattern = /^https:\/\/[a-z0-9-]+\.cloudflareaccess\.com$/;
+const publicRoutingFlag = "global_fetch_strictly_public";
+export function selectSnapshot(mode, snapshot) {
+  requireThat(mode === "live-only" || mode === "emergency-snapshot", "Explicit key mode is required");
+  return mode === "live-only" ? "{}" : snapshot;
+}
 export function inspect(settings, subdomain, deployment, expectedVersion) {
   const bindings=settings?.bindings;
   requireThat(Array.isArray(bindings),"Cannot read API settings");
@@ -18,7 +23,9 @@ export function inspect(settings, subdomain, deployment, expectedVersion) {
   const active=deployment?.versions;
   requireThat(Array.isArray(active)&&active.length===1&&active[0].percentage===100&&uuid.test(active[0].version_id),"No single active version");
   if(expectedVersion)requireThat(uuid.test(expectedVersion)&&active[0].version_id===expectedVersion,"Current version changed; stop and review");
-  return {bindings,vars,version:active[0].version_id};
+  const flags=settings.compatibility_flags??[];
+  requireThat(Array.isArray(flags)&&flags.every(f=>f===publicRoutingFlag)&&new Set(flags).size===flags.length,"Unexpected staging compatibility flags");
+  return {bindings,vars,version:active[0].version_id,flags};
 }
 export async function fetchSnapshot(issuer, fetchImpl=fetch, now=Math.floor(Date.now()/1000)) {
   requireThat(issuerPattern.test(issuer),"Invalid trusted issuer");
@@ -51,20 +58,25 @@ async function main(){
   if(action==="prepare"){
     requireThat(uuid.test(process.env.EXPECTED_VERSION||""),"Exact existing staging version is required");
     const observed=inspect(...await state(),process.env.EXPECTED_VERSION);
-    const snapshot=await fetchSnapshot(observed.vars.ATLAS_SANDBOX_ACCESS_ISSUER);
+    // Prove that the pinned issuer served valid keys to CI. In live-only mode
+    // discard these keys so a successful login proves the Worker transport.
+    const snapshot=selectSnapshot(process.env.KEY_MODE,await fetchSnapshot(observed.vars.ATLAS_SANDBOX_ACCESS_ISSUER));
     // Only plain configuration and binding metadata, never secret values.
     const checks={vars:observed.vars,bindings:observed.bindings.map(({name,type,id,service})=>({name,type,id,service})),version:observed.version,snapshot};
     await writeFile(baseline,JSON.stringify(checks),{mode:0o600});
     await appendFile(process.env.GITHUB_ENV,"ATLAS_JWKS_SNAPSHOT="+snapshot+"\n");
-    console.log("Staging isolation and fresh public signing keys verified; rollback version "+observed.version);
+    console.log("Staging isolation and trusted issuer response verified; key mode "+process.env.KEY_MODE+"; rollback version "+observed.version);
   }else if(action==="verify"){
     const before=JSON.parse(await readFile(baseline,"utf8"));
     const after=inspect(...await state());
     requireThat(after.version!==before.version,"Deployment did not create a new version");
     for(const [name,value] of Object.entries(before.vars)) if(name!=="ATLAS_SANDBOX_ACCESS_JWKS_SNAPSHOT")requireThat(after.vars[name]===value,"Existing staging variable changed: "+name);
-    requireThat(after.vars.ATLAS_SANDBOX_ACCESS_JWKS_SNAPSHOT===before.snapshot,"Fresh signing-key snapshot not installed");
+    requireThat(after.vars.ATLAS_SANDBOX_ACCESS_JWKS_SNAPSHOT===before.snapshot,"Unexpected signing-key snapshot configuration");
+    requireThat(after.flags.length===1&&after.flags[0]===publicRoutingFlag,"Public routing compatibility flag not installed");
+    requireThat(after.bindings.length===before.bindings.length,"Unexpected binding count change");
     for(const b of before.bindings)requireThat(after.bindings.some(a=>a.name===b.name&&a.type===b.type&&a.id===b.id&&a.service===b.service),"Binding changed: "+b.name);
-    console.log("New private staging version "+after.version+"; rollback "+before.version);
+    console.log("New private staging version "+after.version+"; rollback "+before.version+"; live-only "+(before.snapshot==="{}"));
   }else throw new Error("Unknown action");
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href)main().catch(error=>{console.error("Staging auth release failed: "+error.message);process.exitCode=1;});
+
