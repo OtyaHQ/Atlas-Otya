@@ -108,7 +108,7 @@ test("V1 dashboard uses identical configuration with isolated environment target
     ASSETS: { type: "assets" }, OTYA_ID: { type: "service", worker: "oid" },
     OPOINT_API: { type: "service", worker: "opoint" },
   });
-  for (const mode of ["development", "production", "test"]) {
+  for (const mode of [undefined, "development", "production", "test"]) {
     assert.deepEqual(config({ mode, isPreview: false }).worker, stage);
   }
   assert.throws(() => config({ mode: "atlas-production", isPreview: true }), /cannot be previewed/);
