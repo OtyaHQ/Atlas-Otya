@@ -10,12 +10,12 @@
 .opoint-browser-views .finance-secondary { margin-top: 12px; }
 .opoint-browser-views .toolbar { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; margin: 10px 0; }
 .opoint-browser-views .field { display: grid; gap: 5px; }
-.opoint-browser-views .input, .opoint-browser-views .button { min-height: 40px; color: var(--workspace-text); background: var(--workspace-soft); border: 1px solid var(--workspace-control-border); border-radius: 8px; padding: 8px 12px; }
+.opoint-browser-views .input, .opoint-browser-views .button { min-height: 44px; color: var(--workspace-text); background: var(--workspace-soft); border: 1px solid var(--workspace-control-border); border-radius: 8px; padding: 8px 12px; }
 .opoint-browser-views .button { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
 .opoint-browser-views .button:disabled { cursor: default; opacity: .65; }
 .opoint-browser-views .table-wrap { overflow: auto; border: 1px solid var(--workspace-border); border-radius: 8px; margin: 12px 0; }
 .opoint-browser-views table { width: 100%; border-collapse: collapse; color: var(--workspace-text); font-size: 13px; }
-.opoint-browser-views th, .opoint-browser-views td { padding: 10px 12px; border-bottom: 1px solid var(--workspace-border); text-align: left; vertical-align: top; white-space: nowrap; }
+.opoint-browser-views th, .opoint-browser-views td { font-size: 13px; color: var(--workspace-text); padding: 12px 14px; border-bottom: 1px solid var(--workspace-border); text-align: left; vertical-align: top; white-space: nowrap; }
 .opoint-browser-views th { background: var(--workspace-soft); color: var(--workspace-ink); }
 .opoint-browser-views .badge { padding: 3px 7px; border-radius: 6px; background: var(--workspace-soft); color: var(--workspace-ink); }
 .opoint-browser-views .badge.green { color: var(--workspace-green); }
@@ -23,9 +23,12 @@
 .opoint-browser-views .badge.red, .opoint-browser-views [role="alert"] { color: var(--workspace-danger); }
 .opoint-browser-views :focus-visible { outline: 2px solid var(--workspace-accent); outline-offset: 3px; }
 
-/* Compact, permission-aware navigation for long workspace pages. */
-.opoint-workspace-jump { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 20px; padding: 12px; border: 1px solid var(--workspace-border); border-radius: 13px; background: var(--workspace-panel); }
-.opoint-workspace-jump a { display: inline-flex; align-items: center; min-height: 44px; padding: 8px 14px; border-radius: 9px; color: var(--workspace-text); background: var(--workspace-soft); border: 1px solid var(--workspace-control-border); text-decoration: none; font-size: 13px; font-weight: 650; }
-.opoint-workspace-jump a:hover { border-color: var(--workspace-accent); }
-.opoint-workspace-jump a:focus-visible, .opoint-workspace-content [id^="workspace-"]:focus-visible { outline: 2px solid var(--workspace-accent); outline-offset: 3px; }
-.opoint-workspace-content [id^="workspace-"] { scroll-margin-top: 24px; min-width: 0; }
+/* Form fields and buttons stay aligned without squeezing labels against controls. */
+.opoint-browser-views .atlas-workspace-form {margin:18px 0}
+.opoint-browser-views .atlas-workspace-form .field {flex:1 1 180px;min-width:0}
+.opoint-browser-views .atlas-workspace-form .atlas-search-field {flex:2 1 260px}
+.opoint-browser-views .atlas-workspace-form label {font-size:13px;font-weight:650;color:var(--workspace-ink)}
+.opoint-browser-views .atlas-workspace-form .input {width:100%;min-width:0;background:var(--workspace-panel)}
+.opoint-browser-views .atlas-workspace-form button[type="submit"] {background:var(--workspace-action);color:#fff;border-color:transparent;font-weight:700}
+.opoint-browser-views .stat-label {font-weight:650}
+@media(max-width:560px){.opoint-browser-views .atlas-workspace-form .field{flex-basis:100%}.opoint-browser-views .panel-head{flex-wrap:wrap}}

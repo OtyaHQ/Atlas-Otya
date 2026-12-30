@@ -2,7 +2,7 @@ import type { Metadata, Viewport } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Atlas Web — Staff Management",
+  title: "Atlas — Business workspace",
   description: "Private Otya workspace. Retail and mobile-money agency operations, with clear financial separation.",
   applicationName: "Atlas",
   icons: { icon: { url: "/otya-master-icon.png", type: "image/png" }, apple: "/otya-master-icon.png" },
@@ -21,3 +21,4 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
     </html>
   );
 }
+

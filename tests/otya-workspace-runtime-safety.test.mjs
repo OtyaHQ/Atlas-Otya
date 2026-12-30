@@ -227,6 +227,32 @@ test("purchase lookup and recent receipts route only to authorized scoped reads 
   assert.equal((await readBrowserView(viewRequest(query))).status,403);
 });
 
+test("browser receipt printing exposes only a matching issued cash receipt and fails closed", async () => {
+  scope("CASHIER");
+  const query="view=purchase-lookup&companyId=company-a&branchId=branch-a&receipt=OTY-123";
+  const record={receiptNumber:"OTY-123",saleStatus:"COMPLETED",currency:"UGX",totalAmount:3000,completedAt:"2026-12-24T08:00:00Z",branchName:"Main",customerLinked:false,receiptStatus:"ISSUED",paymentState:"CASH_RECORDED",paymentMethod:"CASH",items:[{sku:"CABLE",name:"Cable",quantity:2,unitPrice:1500,total:3000}]};
+  const doc={reference:"OTY-123",companyName:"Otya",branchName:"Main",issuedAt:"2026-12-24T08:00:00Z",currency:"UGX",paymentMethod:"CASH",subtotal:3000,discount:0,tax:0,total:3000,items:[{name:"Cable",quantity:2,unitPrice:1500,discount:0,total:3000}]};
+  browserResponse=()=>Response.json({data:{...record,customerReceipt:{...doc,customerPhone:"private",providerReference:"private",items:[{...doc.items[0],unitCost:500}]}}});
+  const result=await readBrowserView(viewRequest(query));
+  assert.equal(result.status,200);
+  assert.deepEqual((await result.json()).data.customerReceipt,doc);
+  for (const changed of [
+    {...record,receiptStatus:"VOIDED",customerReceipt:doc},
+    {...record,paymentState:"ELECTRONIC_REVIEW",customerReceipt:doc},
+    {...record,customerReceipt:{...doc,reference:"other"}},
+    {...record,customerReceipt:{...doc,branchName:"Other"}},
+    {...record,customerReceipt:{...doc,total:3001}},
+    {...record,customerReceipt:{...doc,items:[{...doc.items[0],name:"Other"}]}},
+    {...record,customerReceipt:{...doc,items:[{...doc.items[0],discount:1}]}},
+    {...record,customerReceipt:{...doc,issuedAt:"bad"}},
+  ]){
+    browserResponse=()=>Response.json({data:changed});
+    const r=await readBrowserView(viewRequest(query));
+    assert.equal(r.status,200);
+    assert.equal((await r.json()).data.customerReceipt,undefined);
+  }
+});
+
 test.after(() => { hooks.deregister(); delete globalThis.__opointTestBindings; });
 
 test("sandbox host uses only the private Atlas binding, requires an assertion, and never creates OID cookies",async()=>{
@@ -310,4 +336,5 @@ test("rotated OID credentials survive a downstream identity or company outage", 
     globalThis.__opointTestBindings.OPOINT_API.fetch = originalCompanyFetch;
   }
 });
+
 

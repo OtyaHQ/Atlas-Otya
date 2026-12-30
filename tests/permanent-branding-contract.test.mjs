@@ -16,7 +16,7 @@ test('Atlas uses the exact shared Otya artwork and approved palette', () => {
   assert.match(dashboard, /alt="Otya"/)
   assert.match(dashboard, /Business operations/)
   assert.doesNotMatch(dashboard, /OTYAPOINT|OtyaPoint/)
-  assert.match(layout, /Atlas Web — Staff Management/)
+  assert.match(layout, /Atlas — Business workspace/)
   assert.match(layout, /themeColor: "#08265C"/)
   assert.match(login, /Atlas/)
   assert.match(login, /BUSINESS WORKSPACE/)
@@ -36,3 +36,4 @@ test('Atlas uses the exact shared Otya artwork and approved palette', () => {
   assert.match(read('apps/client/pubspec.yaml'), /assets\/brand\/otya-master-icon\.png/)
   assert.match(read('apps/client/lib/app/otya_brand.dart'), /Image\.asset/)
 })
+

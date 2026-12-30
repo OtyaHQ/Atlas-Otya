@@ -60,13 +60,13 @@ export default function PurchaseLookup({ companyId, branches, defaultBranch }: {
   const p=visible?.purchase;
   return <section className="panel">
     <div className="panel-head"><div><h2>Purchase verification</h2><p>Check Otya sale and payment records directly, not customer screenshots.</p></div></div>
-    <form onSubmit={event=>{event.preventDefault();if(reference.trim())lookup(reference);}}>
-      <label htmlFor="purchase-branch">Branch</label>
-      <select id="purchase-branch" value={branch} onChange={event=>{setSelected(event.target.value);setQuery(null);setResult(null);setReference("");}}>
+    <form className="toolbar atlas-workspace-form" onSubmit={event=>{event.preventDefault();if(reference.trim())lookup(reference);}}>
+      <div className="field"><label htmlFor="purchase-branch">Branch</label>
+      <select className="input" id="purchase-branch" value={branch} onChange={event=>{setSelected(event.target.value);setQuery(null);setResult(null);setReference("");}}>
         <option value="">Select branch</option>{branches.map(b=><option key={b.id} value={b.id}>{b.name}</option>)}
-      </select>
-      <label htmlFor="purchase-reference">Receipt reference</label>
-      <input id="purchase-reference" value={reference} onChange={event=>{setReference(event.target.value);setQuery(null);setResult(null);}} maxLength={80} placeholder="OTY-…" />
+      </select></div>
+      <div className="field atlas-search-field"><label htmlFor="purchase-reference">Receipt reference</label>
+      <input className="input" id="purchase-reference" value={reference} onChange={event=>{setReference(event.target.value);setQuery(null);setResult(null);}} maxLength={80} placeholder="OTY-…" /></div>
       <button className="button" type="submit" disabled={!branch||!reference.trim()}>Verify purchase</button>
       <button className="button" type="button" disabled={!branch} onClick={()=>{setReference("");lookup("");}}>Recent sales</button>
     </form>
@@ -94,4 +94,5 @@ export default function PurchaseLookup({ companyId, branches, defaultBranch }: {
     </article>}
   </section>;
 }
+
 
