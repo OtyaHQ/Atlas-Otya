@@ -14,7 +14,7 @@ const hooks = registerHooks({
     return next(specifier, context);
   },
 });
-const { getOtyaSession, readJsonBody, hasSameOrigin, ACCESS_COOKIE, REFRESH_COOKIE } =
+const { getOtyaSession, proxyOpointRequest, readJsonBody, hasSameOrigin, ACCESS_COOKIE, REFRESH_COOKIE } =
   await import("../lib/server/otya-runtime.ts");
 const { readBrowserView } = await import("../lib/server/browser-views.ts");
 const calls = [];
@@ -338,3 +338,25 @@ test("rotated OID credentials survive a downstream identity or company outage", 
 });
 
 
+
+test("Atlas proxy preserves bodyless upstream responses and private cache controls", async () => {
+  scope();
+  try {
+    for (const status of [204, 205, 304]) {
+      browserResponse = () => new Response(null, { status });
+      const req = new Request("https://opoint.invalid/api/otyapoint/test", {
+        method: "GET", headers: { cookie: ACCESS_COOKIE + "=synthetic" }
+      });
+      const response = await proxyOpointRequest(req, "/v1/test");
+      assert.equal(response.status, status);
+      assert.equal(await response.text(), "");
+      assert.match(response.headers.get("cache-control"), /no-store/);
+    }
+    browserResponse = () => Response.json({data: []});
+    const response = await proxyOpointRequest(new Request("https://opoint.invalid/api/otyapoint/test", {
+      method: "HEAD", headers: { cookie: ACCESS_COOKIE + "=synthetic" }
+    }), "/v1/test");
+    assert.equal(response.status, 200);
+    assert.equal(await response.text(), "");
+  } finally { scope(); }
+});
