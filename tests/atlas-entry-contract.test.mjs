@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
+import {dashboardTarget} from "../config/dashboard-targets.mjs";
 
 const read = path => readFileSync(new URL("../" + path, import.meta.url), "utf8");
 
@@ -23,8 +24,10 @@ test("Atlas entry routes use the same OID workspace and retire password sign-in"
 
 test("staging dashboard uses only staging service bindings", () => {
   const config = read("cloudflare.config.ts");
-  assert.match(config, /worker: "oid-staging"/);
-  assert.match(config, /worker: "atlas-api-staging"/);
+  assert.equal(dashboardTarget("staging").identity, "oid-staging");
+  assert.match(config, /worker: target\.identity/);
+  assert.equal(dashboardTarget("staging").api, "atlas-api-staging");
+  assert.match(config, /worker: target\.api/);
   assert.match(config, /workersDev: false/);
   assert.match(config, /previewUrls: false/);
 });
