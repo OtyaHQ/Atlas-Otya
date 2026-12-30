@@ -117,3 +117,31 @@ test("V1 dashboard uses identical configuration with isolated environment target
   assert.equal(prod.previewUrls, false);
   assert.equal(prod.domains, undefined);
 });
+
+test("staging and production APIs share the canonical schema and never share data or identity targets", () => {
+  const prod = readFileSync(new URL("../../wrangler.toml", import.meta.url), "utf8");
+  const stagingEntrypoint = readFileSync(new URL("../../backend/src/staging-entrypoint.mjs", import.meta.url), "utf8");
+  const value = (source, key) => {
+    const matches = [...source.matchAll(new RegExp('^' + key + '\\s*=\\s*"([^"]+)"\\s*$', 'gm'))];
+    assert.equal(matches.length, 1, key);
+    return matches[0][1];
+  };
+  for (const gate of ["PAYMENT_EXECUTION_ENABLED", "PROVIDER_EXECUTION_ENABLED", "AI_ENABLED", "PHONE_VERIFICATION_ENABLED", "ACCOUNT_EVENT_EMAIL_ENABLED"]) {
+    assert.equal(value(prod, gate), "false");
+    assert.equal(value(manifest, gate), "false");
+  }
+  assert.equal(value(prod, "PRODUCT_CODE"), value(manifest, "PRODUCT_CODE"));
+  assert.equal(value(prod, "migrations_dir"), value(manifest, "migrations_dir"));
+  assert.equal(value(prod, "main"), "backend/src/index.mjs");
+  assert.match(stagingEntrypoint, /import worker from "\.\/index\.mjs"/);
+  assert.notEqual(value(prod, "database_id"), value(manifest, "database_id"));
+  assert.notEqual(value(prod, "database_name"), value(manifest, "database_name"));
+  assert.equal(value(prod, "ENVIRONMENT"), "production");
+  assert.equal(value(manifest, "ENVIRONMENT"), "staging");
+  assert.equal(value(prod, "service"), "oid");
+  assert.equal(value(manifest, "service"), "oid-staging");
+  for (const source of [prod, manifest]) {
+    assert.match(source, /^workers_dev = false$/m);
+    assert.match(source, /^preview_urls = false$/m);
+  }
+});
