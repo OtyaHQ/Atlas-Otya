@@ -68,3 +68,47 @@
  .atlas-workspace-sidebar{padding:12px}
  .atlas-workspace-main .opoint-workspace-intro{gap:12px}
 }
+
+/* Task-first Atlas workspace. Preserve the canonical role-filtered destinations. */
+.opoint-workspace-theme .atlas-workspace-shell{grid-template-columns:224px minmax(0,1fr)}
+.atlas-workspace-sidebar{padding:20px 12px;background:var(--workspace-bar)}
+.atlas-sidebar-company{border:0;background:var(--workspace-soft);border-radius:12px;margin-bottom:22px}
+.atlas-nav-group>a{border-radius:9px;font-size:14px;min-height:48px}
+.atlas-nav-group>a[aria-current="page"]{border-color:transparent;background:var(--workspace-soft);box-shadow:inset 3px 0 var(--workspace-accent)}
+.opoint-workspace-theme .atlas-workspace-main{padding:28px clamp(20px,3.5vw,48px);max-width:1320px}
+.atlas-home{gap:24px}
+.atlas-home-heading{padding:19px 22px;border:1px solid var(--workspace-border);border-radius:16px;background:var(--workspace-panel)}
+.atlas-home-heading h2{font-size:clamp(19px,2.4vw,27px)}
+.atlas-home-heading .atlas-status{white-space:normal;max-width:100%;text-align:center}
+.atlas-setup-notice{border-color:var(--workspace-control-border)}
+.atlas-setup-notice a{display:inline-flex;min-height:44px;align-items:center;font-size:14px;font-weight:750;color:var(--workspace-accent);text-decoration:underline}
+.atlas-quick-actions{padding:0;border:0;background:transparent}
+.atlas-quick-actions>h2{font-size:21px;letter-spacing:-.02em}
+.atlas-action-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,235px),1fr));gap:12px}
+.atlas-action{min-height:90px;padding:16px;background:var(--workspace-panel);border-radius:14px}
+.atlas-action-icon{width:46px;height:46px;border-radius:11px}
+.atlas-action strong{font-size:16px}
+.atlas-action small{font-size:13px}
+.atlas-kpis article{border-radius:14px;padding:16px}
+.atlas-kpis strong{font-size:clamp(24px,3vw,32px)}
+.atlas-home-details .atlas-home-card{border-radius:14px}
+.atlas-workspace-main :is(input,select,button){min-height:44px}
+.atlas-workspace-main input[type="checkbox"],.atlas-workspace-main input[type="radio"]{min-height:0}
+@media(max-width:850px){
+ .opoint-workspace-theme .atlas-workspace-shell{grid-template-columns:minmax(0,1fr)}
+ .atlas-workspace-sidebar{padding:10px 16px}
+ .atlas-workspace-nav.is-open{grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr))}
+ .opoint-workspace-theme .atlas-workspace-main{padding:20px 16px}
+ .atlas-home-heading{padding:16px}
+}
+@media(max-width:640px){
+ .atlas-home{gap:18px}
+ .atlas-action-grid{grid-template-columns:1fr;gap:9px}
+ .atlas-action{min-height:74px;padding:12px}
+ .atlas-home-details{grid-template-columns:1fr}
+ .atlas-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .atlas-kpis article{padding:12px}
+ .opoint-workspace-theme .opoint-workspace-account .atlas-account-email{font-size:12px;order:-1}
+ .atlas-workspace-main :is(input,select){max-width:100%;font-size:16px}
+}
+@media(max-width:340px){.atlas-kpis{grid-template-columns:1fr}}
