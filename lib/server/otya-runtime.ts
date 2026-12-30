@@ -385,7 +385,9 @@ export async function proxyOpointRequest(
     responseHeaders.set("content-type", upstream.headers.get("content-type") || "application/json; charset=utf-8");
     responseHeaders.set("x-content-type-options", "nosniff");
     responseHeaders.set("referrer-policy", "same-origin");
-    return new Response(await upstream.text(), { status: upstream.status, headers: responseHeaders });
+    // HTTP bodyless responses (including a successful 204 write) must not be reconstructed with an empty string body.
+    const noBody = method === "HEAD" || [204, 205, 304].includes(upstream.status);
+    return new Response(noBody ? null : await upstream.text(), { status: upstream.status, headers: responseHeaders });
   } catch {
     return jsonResponse({ error: "company_service_unavailable" }, 503, sessionResult.session.cookieHeaders);
   }
