@@ -48,15 +48,15 @@ test("official Atlas hosts reject duplicate legacy surfaces and never cache priv
         assert.equal(response.status,status,path);
         assert.match(response.headers.get("X-Robots-Tag"), /noindex/);
         assert.match(response.headers.get("Cache-Control"), /no-store/);
-        if (path === "/robots.txt") assert.match(await response.text(), /Disallow: \\//);
+        if (path === "/robots.txt") assert.match(await response.text(), /Disallow: \//);
       }
     }
   } finally { hooks.deregister(); }
 });
 
 test("invitation sign-in return target is fixed, never a caller-supplied redirect", () => {
-  assert.match(read("app/layout.tsx"), /robots: \\{ index: false, follow: false/);
-  assert.match(read("app/workspace/invitations/accept/accept-client.tsx"), /\\/workspace\\/sign-in\\?intent=invitation/);
-  assert.match(read("app/workspace/otp-sign-in.tsx"), /get\\("intent"\\) === "invitation"/);
-  assert.match(read("app/workspace/otp-sign-in.tsx"), /invitationIntent \\? "\\/workspace\\/invitations\\/accept" : "\\/workspace"/);
+  assert.match(read("app/layout.tsx"), /robots: \{ index: false, follow: false/);
+  assert.match(read("app/workspace/invitations/accept/accept-client.tsx"), /\/workspace\/sign-in\?intent=invitation/);
+  assert.match(read("app/workspace/otp-sign-in.tsx"), /get\("intent"\) === "invitation"/);
+  assert.match(read("app/workspace/otp-sign-in.tsx"), /invitationIntent \? "\/workspace\/invitations\/accept" : "\/workspace"/);
 });
