@@ -112,3 +112,9 @@
  .atlas-workspace-main :is(input,select){max-width:100%;font-size:16px}
 }
 @media(max-width:340px){.atlas-kpis{grid-template-columns:1fr}}
+
+/* Responsive onboarding cards use the same theme tokens as the rest of Atlas. */
+.atlas-onboarding-stages{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,170px),1fr));gap:12px;margin:0 0 24px}
+.atlas-onboarding-stages article{display:grid;align-content:start;gap:8px;min-width:0;padding:16px;border:1px solid var(--workspace-border);border-radius:12px;background:var(--workspace-soft);color:var(--workspace-text)}
+.atlas-onboarding-stages span,.atlas-onboarding-stages small{color:var(--workspace-muted);font-size:13px;line-height:1.5}
+.atlas-onboarding-stages a{display:inline-flex;align-items:center;min-height:44px;color:var(--workspace-accent);font-weight:650;overflow-wrap:anywhere}

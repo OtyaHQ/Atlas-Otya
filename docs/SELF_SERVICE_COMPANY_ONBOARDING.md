@@ -1,8 +1,8 @@
-# Opoint private company provisioning
+# Atlas private company provisioning
 
 ## Installation boundary
 
-This Opoint installation is private internal software for one Otya company. It is not a multi-tenant SaaS product, does not onboard unrelated companies, and must not offer self-service company creation to the public.
+This Atlas installation is private internal software for one Otya company. It is not a multi-tenant SaaS product, does not onboard unrelated companies, and must not offer self-service company creation to the public.
 
 The production database is protected by a database-level unique index named `companies_single_company_guard`. The API also rejects a second company-creation request after the first company has been provisioned. The API checks for an idempotency replay before rejecting a new company, so a safe retry of the original successful request remains idempotent.
 
@@ -38,7 +38,7 @@ Payments, provider execution, bill payments, airtime/data, EFRIS submission and 
 
 ## Data and privacy controls
 
-Use OID for identity and MFA, Opoint D1 for company/workforce operations, private R2 storage for approved documents and OEnd/Resend for transactional notifications. Telegram is for announcements, posts, releases and events only; it is not an authentication, account-linking or OTP channel.
+Use OID for identity and MFA, Atlas D1 for company/workforce operations, private R2 storage for approved documents and OEnd/Resend for transactional notifications. Telegram is for announcements, posts, releases and events only; it is not an authentication, account-linking or OTP channel.
 
 Collect only information needed for a defined employment or operational purpose. Do not upload national identity documents, medical information, bank details, payroll data or other sensitive employee records until lawful basis, access controls, retention, deletion and audit requirements have been reviewed.
 
@@ -53,3 +53,11 @@ Collect only information needed for a defined employment or operational purpose.
 - No fake employees or test invitations are created in production.
 - Company activation and financial/provider execution require separate explicit release gates.
 - Every membership, assignment, permission and privileged action is auditable.
+
+## V1 staff lifecycle and onboarding presentation
+
+- Management creates a single email-bound invitation. The invitation list distinguishes delivery failure, unconfirmed delivery, expired codes, and acceptance. Provider acceptance is not inbox delivery.
+- An accepted invitation creates a pending membership. The staff directory is the review queue. Before approval, the manager verifies the person's identity and employment through the approved process and records a meaningful reason; no raw national ID or documents should be entered in this form.
+- Activation is not permission to execute provider transactions. Duty assignments remain separate, branch-scoped and auditable. Suspension or revocation follows the existing backend cascade rules.
+- If an invitation POST fails after database persistence, refresh the actual records before retrying. Revoke a failed or expired pending record before issuing a replacement. Never reuse a token or automatically replay an uncertain write.
+- The same workspace and theme must be built for staging and production; keep all data and secrets isolated. Do not expose Atlas in public navigation or run the historical Supabase staff flow as a second production onboarding system.
