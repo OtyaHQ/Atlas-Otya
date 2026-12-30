@@ -36,7 +36,7 @@ concurrency:
 
 jobs:
   build:
-    name: Isolated vinext Cloudflare build (no deploy)
+    name: V1 staging and production dashboard builds (no deploy)
     runs-on: ubuntu-latest
     timeout-minutes: 35
     steps:
@@ -81,12 +81,18 @@ jobs:
           if-no-files-found: error
           retention-days: 3
 
+      - name: Build the identical dashboard for the production candidate
+        run: |
+          rm -rf .cloudflare/output/v1
+          npm run build:vinext -- --mode atlas-production
+          test -d .cloudflare/output/v1
+
       - name: Summarize generated configuration without publishing secrets
         if: always()
         shell: bash
         run: |
           {
-            echo '## Isolated Cloudflare build spike'
+            echo '## V1 dashboard environment parity'
             echo
             for file in vite.config.ts cloudflare.config.ts wrangler.opoint-staging.toml; do
               if [[ -f "$file" ]]; then
