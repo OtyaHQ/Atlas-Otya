@@ -9,8 +9,8 @@ import PurchaseLookup from "./purchase-lookup";
 import FinanceControlPanel from "../../dashboard/app/workforce/finance-control-panel";
 import PeopleOperationsPanel from "../../dashboard/app/workforce/people-operations-panel";
 import "./browser-views.css";
-import { LayoutDashboard, Package, ReceiptText, Wallet, Users, BriefcaseBusiness, Mail, ShieldCheck, Menu, ChevronRight, RefreshCw } from "lucide-react";
-import { workspaceDestinations, resolveWorkspaceSection, workspaceSectionHash, requireWorkspaceList, type WorkspaceSection } from "./workspace-navigation";
+import { LayoutDashboard, Package, ShoppingCart, Wallet, Users, BriefcaseBusiness, Mail, ShieldCheck, Menu, ChevronRight, RefreshCw } from "lucide-react";
+import { workspaceHomeActions, workspaceDestinations, resolveWorkspaceSection, workspaceSectionHash, requireWorkspaceList, type WorkspaceSection } from "./workspace-navigation";
 import "./workspace-shell.css";
 import { workspaceRequestFeedback } from "./workspace-request-feedback";
 import { invitationStage, onboardingSummary } from "./onboarding-status";
@@ -137,6 +137,7 @@ export default function OtyaWorkspace() {
     finance: ["OWNER", "ADMIN", "ACCOUNTANT", "AUDITOR"].includes(role),
     setup: membership?.company_status === "SETUP",
   });
+  const homeActions = workspaceHomeActions(destinations);
   const activeSection = resolveWorkspaceSection(requestedSection, destinations);
   const activeDestination = destinations.find(item => item.id === activeSection)!;
   useEffect(() => {
@@ -161,7 +162,7 @@ export default function OtyaWorkspace() {
     focusSection.current = true;
     setRequestedSection(hash);
   }
-  const navigationIcons = { overview:LayoutDashboard, catalog:Package, purchases:ReceiptText, finance:Wallet, staff:Users, duties:BriefcaseBusiness, invitations:Mail, activation:ShieldCheck };
+  const navigationIcons = { overview:LayoutDashboard, catalog:Package, purchases:ShoppingCart, finance:Wallet, staff:Users, duties:BriefcaseBusiness, invitations:Mail, activation:ShieldCheck };
 
   const loadCompany = useCallback(async (selectedCompanyId: string, selectedRole: string, companyStatus?: string) => {
     if (!selectedCompanyId) return;
@@ -558,19 +559,19 @@ export default function OtyaWorkspace() {
               {session.sandbox && <div className="atlas-sandbox-notice"><ShieldCheck size={20} aria-hidden="true"/><div><strong>Sandbox · Test data only</strong><p>Real customer payments and production records are not affected here.</p></div></div>}
               <div className="atlas-home-heading"><div><h2>{membership.company_name || membership.company_slug || "Otya"}</h2><p style={muted}>{membership.branch_name || "Company access"} · {role.replace(/_/g," ").toLowerCase()}</p></div><span className="atlas-status">{membership.company_status === "ACTIVE" ? "Active" : membership.company_status === "SETUP" ? "Readiness review" : "Status unavailable"}</span></div>
               {membership.company_status === "SETUP" && <div className="atlas-sandbox-notice atlas-setup-notice"><ShieldCheck size={20} aria-hidden="true"/><div><strong>Company setup is incomplete</strong><p>Some operations are not available until an owner completes the required readiness checks.</p>{destinations.some(item=>item.id==="activation") && <a href={workspaceSectionHash("activation")} onClick={event=>{if(event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;event.preventDefault();navigate("activation");}}>Review business readiness</a>}</div></div>}
-              <section className="atlas-home-card atlas-quick-actions"><h2>What do you need to do?</h2><div className="atlas-action-grid">
-                {destinations.filter(item=>item.id!=="overview").map(item=>{const Icon=navigationIcons[item.id];return <a className="atlas-action" key={item.id} href={workspaceSectionHash(item.id)} onClick={event=>{if(event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;event.preventDefault();navigate(item.id);}}><span className="atlas-action-icon"><Icon size={22} aria-hidden="true"/></span><span><strong>{item.label}</strong><small>{item.description}</small></span><ChevronRight size={18} aria-hidden="true"/></a>;})}
-              </div></section>
               <div className="atlas-kpis" aria-label="Workspace access summary">
                 <article><span>Accessible branches</span><strong>{companyDataReady ? branches.length : "—"}</strong><small>{companyDataReady ? "Available to you" : "Not available yet"}</small></article>
                 <article><span>Your work assignments</span><strong>{companyDataReady ? assignments.length : "—"}</strong><small>{companyDataReady ? "Assigned work areas" : "Not available yet"}</small></article>
                 {canManageStaff && <article><span>Active staff</span><strong>{companyDataReady ? staff.filter(person=>person.membership_status==="ACTIVE").length : "—"}</strong><small>{companyDataReady ? "Company memberships" : "Not available yet"}</small></article>}
                 {canInvite && <article><span>Pending registrations</span><strong>{companyDataReady ? invitations.filter(item=>item.status==="PENDING").length : "—"}</strong><small>{companyDataReady ? "Awaiting account linking" : "Not available yet"}</small></article>}
               </div>
-              <div className="atlas-home-details">
+              {homeActions.length > 0 && <section className="atlas-home-card atlas-quick-actions"><h2>Quick actions</h2><div className="atlas-action-grid">
+                {homeActions.map(item=>{const Icon=navigationIcons[item.id];return <a className="atlas-action" key={item.id} href={workspaceSectionHash(item.id)} onClick={event=>{if(event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;event.preventDefault();navigate(item.id);}}><span className="atlas-action-icon"><Icon size={22} aria-hidden="true"/></span><span><strong>{item.label}</strong><small>{item.description}</small></span><ChevronRight size={18} aria-hidden="true"/></a>;})}
+              </div></section>}
+              <details className="atlas-home-card atlas-overview-details"><summary>Branch access and permissions</summary><div className="atlas-home-details">
                 <section className="atlas-home-card"><h2>Branch access</h2>{!companyDataReady ? <p style={muted}>Branch information is loading or unavailable.</p> : branches.length ? branches.map(item=><div key={item.id} style={assignmentRow}><strong>{item.name}</strong><span style={smallMuted}>{[item.town_council,item.district].filter(Boolean).join(", ")}</span></div>):<p style={muted}>No active branches available to you.</p>}</section>
                 <section className="atlas-home-card"><h2>Your permissions</h2><p style={muted}>Role: <strong>{role.replace(/_/g," ").toLowerCase() || "Staff"}</strong></p>{!companyDataReady ? <p style={muted}>Assignments are loading or unavailable.</p>:assignments.length ? assignments.map(item=><div key={item.id} style={assignmentRow}><strong>{item.work_area.replace(/_/g," ")}</strong><span style={smallMuted}>{item.duty_role} · {item.branch_name || "Assigned branch"}</span></div>):<p style={muted}>No separate work-area assignments. Company permissions still apply.</p>}</section>
-              </div>
+              </div></details>
             </section>}
 
             {activeSection === "activation" && canManageStaff && membership.company_status === "SETUP" && <section id="workspace-activation" tabIndex={-1} style={panel}>
@@ -634,7 +635,7 @@ export default function OtyaWorkspace() {
 
             {membership.status === "ACTIVE" && ["catalog","purchases","finance"].includes(activeSection) && <div className="opoint-browser-views">
               {activeSection === "catalog" && <div id="workspace-catalog" tabIndex={-1}><ProductCatalog key={companyId} companyId={companyId} canCreate={membership.company_status === "ACTIVE" && ["OWNER","ADMIN","MANAGER"].includes(role)}/></div>}
-              {activeSection === "purchases" && <div id="workspace-purchases" tabIndex={-1}><PurchaseLookup key={companyId} companyId={companyId} branches={branches} defaultBranch={membership.branch_id}/></div>}
+              {activeSection === "purchases" && <div id="workspace-purchases" tabIndex={-1}><PurchaseLookup key={companyId} companyId={companyId} branches={branches} defaultBranch={membership.branch_id} canCheckout={membership.company_status==="ACTIVE"&&["OWNER","ADMIN","MANAGER"].includes(role)}/></div>}
               {activeSection === "finance" && ["OWNER", "ADMIN", "ACCOUNTANT", "AUDITOR"].includes(role) && <div id="workspace-finance" tabIndex={-1}><FinanceControlPanel key={companyId} companyId={companyId} endpoint="/api/otyapoint/browser-views"/></div>}
             </div>}
 
@@ -753,4 +754,5 @@ const link: CSSProperties = { color: "var(--workspace-accent)" };
 const subheading: CSSProperties = { fontSize: 12, marginBottom: 10 };
 const errorBox: CSSProperties = { color: "var(--workspace-danger)", background: "var(--workspace-danger-bg)", border: "1px solid var(--workspace-danger-line)", borderRadius: 8, padding: 11, fontSize: 12, marginBottom: 12 };
 const noticeBox: CSSProperties = { color: "var(--workspace-notice)", background: "var(--workspace-notice-bg)", border: "1px solid var(--workspace-notice-line)", borderRadius: 8, padding: 11, fontSize: 12, lineHeight: 1.5, marginBottom: 12 };
+
 

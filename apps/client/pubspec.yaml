@@ -1,7 +1,7 @@
 name: opoint_client
 description: Atlas private company application, using the existing Opoint business system.
 publish_to: none
-version: 0.1.0+1
+version: 1.0.0+2
 
 environment:
   sdk: ">=3.14.0 <4.0.0"
@@ -23,3 +23,4 @@ flutter:
   uses-material-design: true
   assets:
     - assets/brand/otya-master-icon.png
+

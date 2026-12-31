@@ -18,6 +18,8 @@ import {
 import { atlasCapabilities } from "./capabilities.mjs";
 import { handleExternalAgencyRecord } from "./external-agency-record.mjs";
 import { handleRetailWriteRoutes } from "./retail-operations.mjs";
+import { handleCustomerReceiptHistory } from "./customer-receipt-history.mjs";
+import { guestNoticeState, handleGuestReceiptInternal } from "./guest-receipt-links.mjs";
 import { PURCHASE_LOOKUP_SQL, normalizePurchaseReference, projectPurchaseLookup } from "./purchase-lookup.mjs";
 import { projectRetailSaleHistory } from "./retail-collection.mjs";
 import { handleGovernanceRoutes } from "./governance.mjs";
@@ -675,6 +677,8 @@ async function handle(request, env) {
   const url = new URL(request.url);
   const requestId = request.headers.get("cf-ray") || crypto.randomUUID();
 
+  if (url.pathname === "/internal/customer/guest-receipt") return handleGuestReceiptInternal(request, env);
+
   if (request.method === "GET" && url.pathname === "/health") {
     try {
       const [objects, migrations] = await Promise.all([
@@ -704,6 +708,7 @@ async function handle(request, env) {
   const verified = await verifyIdentity(request, env);
   if (verified.response) return verified.response;
   const identity = verified.identity;
+  if (url.pathname === '/v1/client/receipts') return handleCustomerReceiptHistory(request,env,identity,requestId);
 
   const myProviderOperatorAssignments = await handleMyProviderOperatorAssignments(request, env, identity, requestId);
   if (myProviderOperatorAssignments) return myProviderOperatorAssignments;
@@ -984,7 +989,12 @@ async function handle(request, env) {
     if (!reference || url.searchParams.getAll("receipt").length !== 1) return json({ error: "invalid_receipt", requestId }, 400, requestId);
     const row = await env.DB.prepare(PURCHASE_LOOKUP_SQL).bind(companyId, scopedBranchId, reference).first();
     if (!row) return json({ error: "purchase_not_found", requestId }, 404, requestId);
-    return json({ data: projectPurchaseLookup(row), requestId }, 200, requestId);
+    const purchase=projectPurchaseLookup(row);
+    const guest=purchase.customerReceipt?await guestNoticeState(env,{
+      companyId,branchId:scopedBranchId,actorId:identity.userId,
+      authorizedRetail:identity.emailVerified===true&&["OWNER","ADMIN","MANAGER","CASHIER"].includes(membership.role_key),
+    },reference):{};
+    return json({ data: {...purchase,...guest}, requestId }, 200, requestId);
   }
 
   if (request.method === "GET" && url.pathname === "/v1/sales") {

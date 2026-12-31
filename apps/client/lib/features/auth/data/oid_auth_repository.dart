@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 
+import '../../workspace/data/atlas_staff_api.dart';
+
 String _string(dynamic value) => value is String ? value.trim() : '';
 
 String? _nullableString(dynamic value) {
@@ -216,7 +218,10 @@ class OpointAuthException implements Exception {
 }
 
 class OidAuthRepository
-    implements OpointSessionRepository, AgencyHistoryRepository {
+    implements
+        OpointSessionRepository,
+        AgencyHistoryRepository,
+        AtlasStaffOperationsProvider {
   OidAuthRepository({
     required this._tokenStore,
     http.Client? client,
@@ -226,6 +231,12 @@ class OidAuthRepository
   final SessionTokenStore _tokenStore;
   final http.Client _client;
   final String apiBase;
+  @override
+  late final AtlasStaffApi staffApi = AtlasStaffApi(
+    client: _client,
+    apiBase: apiBase,
+    accessToken: _tokenStore.readAccessToken,
+  );
 
   Uri _uri(String path) => Uri.parse('$apiBase$path');
 

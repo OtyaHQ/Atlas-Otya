@@ -10,7 +10,7 @@ enum WorkspaceSection {
   retail(
     label: 'Retail',
     title: 'Retail workspace',
-    description: 'Point of sale, sales, returns and receipts.',
+    description: 'Record sales and review transactions.',
     icon: Icons.point_of_sale_outlined,
   ),
   inventory(

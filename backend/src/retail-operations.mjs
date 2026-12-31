@@ -1,8 +1,11 @@
 import { calculateSaleAmounts } from "./sales.mjs";
+import { normalizeReceiptPhone, prepareReceiptRouting, resolveReceiptRecipient, receiptOwnerStatement } from "./customer-receipt-automatic.mjs";
 import { normalizeRetailQuoteRequest, createRetailQuote, projectCashSaleReceipt } from "./retail-collection.mjs";
 import { validateJournalLines } from "./ledger.mjs";
 import { canPerformWorkAreaWrite } from "./work-assignments.mjs";
 import { readJsonObject as readJson } from "./http-input.mjs";
+import { dispatchGuestReceiptNotice, prepareGuestNoticeTransport } from "./guest-receipt-links.mjs";
+import { normalizePurchaseReference } from "./purchase-lookup.mjs";
 
 const MAX_UGX = 1_000_000_000_000;
 const clean = (value, max = 160) => typeof value === "string"
@@ -33,11 +36,19 @@ function idempotencyKey(request) {
   return /^[A-Za-z0-9._:-]{8,80}$/.test(key) ? key : "";
 }
 
-async function replayOrConflict(db, companyId, scope, key, fingerprint, requestId) {
+async function replayOrConflict(db, companyId, scope, key, fingerprint, requestId, saleActorScope = null) {
   const prior = await db.prepare(
-    "SELECT request_fingerprint,response_status,response_body_json FROM idempotency_records WHERE company_id=?1 AND operation_scope=?2 AND idempotency_key=?3 LIMIT 1"
+    "SELECT request_fingerprint,response_status,response_body_json,resource_id FROM idempotency_records WHERE company_id=?1 AND operation_scope=?2 AND idempotency_key=?3 LIMIT 1"
   ).bind(companyId, scope, key).first();
   if (!prior) return { replay: false };
+  // A company-wide idempotency key is not authorization to read another cashier's sale.
+  // Verify the original actor/branch even after the cash session closes or rotates.
+  if (saleActorScope) {
+    const owned = await db.prepare(
+      "SELECT id FROM sales WHERE company_id=?1 AND id=?2 AND branch_id=?3 AND actor_id=?4 AND idempotency_key=?5 LIMIT 1"
+    ).bind(companyId, prior.resource_id, saleActorScope.branchId, saleActorScope.actorId, key).first();
+    if (!owned) return { response: json({error:"idempotency_key_payload_conflict",requestId},409,requestId) };
+  }
   if (prior.request_fingerprint !== fingerprint) {
     return { response: json({ error: "idempotency_key_payload_conflict", requestId }, 409, requestId) };
   }
@@ -101,7 +112,20 @@ export function validateRetailSaleRequest(body) {
     items.push({ productId, quantity });
   }
   const customerId = clean(body?.customerId, 80) || null;
-  return { value: { cashSessionId, items, customerId } };
+  // A reviewed cash quote may supply the amount collected. It is a comparison,
+  // not a client-selected price. Existing trusted callers without it stay
+  // compatible; any new cashier UI must send the confirmed server quote total.
+  const expectedTotalAmount = body?.expectedTotalAmount;
+  if (expectedTotalAmount !== undefined && (!Number.isSafeInteger(expectedTotalAmount) || expectedTotalAmount <= 0 || expectedTotalAmount > MAX_UGX))
+    return { error: "invalid_expected_cash_total", status: 400 };
+  if (['customerSubject','identitySubject','recipientSubject'].some(key => Object.hasOwn(body,key)))
+    return { error: 'customer_identity_must_be_resolved', status: 400 };
+  const hasPhone = body?.customerPhone != null && body.customerPhone !== "";
+  const customerPhone = hasPhone ? normalizeReceiptPhone(body.customerPhone) : null;
+  if ((hasPhone && (!customerPhone || body.customerReceiptRequested !== true)) ||
+      (!hasPhone && body.customerReceiptRequested === true))
+    return { error: 'verified_customer_receipt_request_required', status: 400 };
+  return { value: { cashSessionId, items, customerId, ...(expectedTotalAmount !== undefined ? {expectedTotalAmount} : {}), ...(customerPhone ? {customerPhone} : {}) } };
 }
 
 export function calculateCashDifference(expected, counted) {
@@ -527,9 +551,11 @@ async function createCashSale(request, env, identity, membership, context) {
     customerId: normalized.value.customerId,
     branchId: context.scopedBranchId,
     paymentMethod: "CASH",
+    ...(normalized.value.expectedTotalAmount !== undefined ? {expectedTotalAmount:normalized.value.expectedTotalAmount} : {}),
   };
-  const fingerprint = await sha256(JSON.stringify(saleInput));
-  const replay = await replayOrConflict(env.DB, context.companyId, "RETAIL_CASH_SALE", key, fingerprint, context.requestId);
+  const routing = await prepareReceiptRouting(env, normalized.value.customerPhone);
+  const fingerprint = await sha256(JSON.stringify({...saleInput, ...(routing.fingerprint ? {receiptRouting:routing.fingerprint} : {})}));
+  const replay = await replayOrConflict(env.DB, context.companyId, "RETAIL_CASH_SALE", key, fingerprint, context.requestId, {branchId:context.scopedBranchId,actorId:identity.userId});
   if (replay.response) return replay.response;
 
   const session = await env.DB.prepare(
@@ -592,6 +618,9 @@ async function createCashSale(request, env, identity, membership, context) {
     return json({ error: amounts.error || "sale_total_must_be_positive", requestId: context.requestId }, 400, context.requestId);
   }
 
+  if (saleInput.expectedTotalAmount !== undefined && saleInput.expectedTotalAmount !== amounts.value.totalAmount) {
+    return json({error:"retail_total_changed",requestId:context.requestId},409,context.requestId);
+  }
   const chartResult = await env.DB.prepare(
     "SELECT id,account_code FROM ledger_accounts WHERE company_id=?1 AND status='ACTIVE' AND account_code IN ('1200','4000','5000')"
   ).bind(context.companyId).all();
@@ -616,6 +645,9 @@ async function createCashSale(request, env, identity, membership, context) {
   const validJournal = validateJournalLines(journalLines);
   if (!validJournal.ok) return json({ error: validJournal.error, requestId: context.requestId }, 400, context.requestId);
 
+  // Identity lookup is optional: a verified/consented recipient is assigned
+  // atomically with the receipt; unavailable identity falls back to paper.
+  const recipient = await resolveReceiptRecipient(request, env, identity, context, normalized.value.customerPhone, routing);
   const saleId = crypto.randomUUID();
   const paymentId = crypto.randomUUID();
   const journalId = crypto.randomUUID();
@@ -698,6 +730,7 @@ async function createCashSale(request, env, identity, membership, context) {
     ).bind(issuedReceiptId, context.companyId, context.scopedBranchId, receiptNumber, saleId,
       amounts.value.totalAmount, JSON.stringify(receiptSnapshot), reservedVerificationHash,
       "RETAIL_SALE:" + saleId, identity.userId),
+    ...(recipient ? [receiptOwnerStatement(env.DB,{companyId:context.companyId,receiptId:issuedReceiptId,subject:recipient,actorId:identity.userId})] : []),
     env.DB.prepare(
       "UPDATE cash_sessions SET expected_closing_amount=COALESCE(expected_closing_amount,opening_amount)+?1 WHERE company_id=?2 AND id=?3 AND status='OPEN'"
     ).bind(amounts.value.totalAmount, context.companyId, session.id),
@@ -716,7 +749,7 @@ async function createCashSale(request, env, identity, membership, context) {
     await env.DB.batch(statements);
     return json(resultBody, 201, context.requestId);
   } catch (error) {
-    const existing = await replayOrConflict(env.DB, context.companyId, "RETAIL_CASH_SALE", key, fingerprint, context.requestId);
+    const existing = await replayOrConflict(env.DB, context.companyId, "RETAIL_CASH_SALE", key, fingerprint, context.requestId, {branchId:context.scopedBranchId,actorId:identity.userId});
     if (existing.response) return existing.response;
     const message = String(error?.message || "");
     if (message.includes("UNIQUE constraint failed") || message.includes("stock_quantity_after_mismatch")
@@ -757,6 +790,50 @@ async function quoteRetailCollection(request, env, membership, context) {
 
 export async function handleRetailWriteRoutes(request, env, identity, membership, context) {
   const url = new URL(request.url);
+  // A consented guest notice is a separate post-sale action, not a second
+  // checkout or an arbitrary SMS. Only the recording actor may request it
+  // during the checkout handoff window. The receipt remains independently
+  // printable regardless of the notification outcome.
+  if (url.pathname === "/v1/retail/guest-receipt-notice") {
+    if(request.method!=="POST"||url.search)return json({error:"invalid_request"},400,context.requestId);
+    const access=await requireWorkArea(request,membership,context,"RETAIL",["OWNER","ADMIN","MANAGER","CASHIER"]);
+    if(access.response)return access.response;
+    const scope={companyId:context.companyId,branchId:context.scopedBranchId,actorId:identity.userId,authorizedRetail:identity.emailVerified===true};
+    if(!scope.authorizedRetail)return json({error:"verified_staff_required"},403,context.requestId);
+    if(!/^application\/json(?:\s*;|$)/i.test(request.headers.get("content-type")||""))return json({error:"invalid_request"},400,context.requestId);
+    const parsed=await readJson(request,1024);
+    if(parsed.error)return json({error:parsed.error},parsed.status,context.requestId);
+    const value=parsed.value;
+    const reference=normalizePurchaseReference(value.receiptReference);
+    const phone=typeof value.phone==="string"?value.phone:null;
+    if(Object.keys(value).length!==5||value.channel!=="PRINT_SMS"||value.customerConfirmed!==true||
+       value.phoneConfirmed!==true||!reference||reference!==value.receiptReference||!phone||!/^\+2567\d{8}$/.test(phone))
+      return json({error:"explicit_guest_receipt_confirmation_required"},400,context.requestId);
+    const transport=await prepareGuestNoticeTransport(request,env,scope);
+    if(!transport)return json({error:"guest_notice_unavailable"},503,context.requestId);
+    // Restrict the paid notification to this precise recent, committed sale.
+    // No link or phone is exposed to staff via this response.
+    const sale=await env.DB.prepare(`SELECT id FROM sales
+      WHERE company_id=?1 AND branch_id=?2 AND receipt_number=?3 AND actor_id=?4
+      AND status='COMPLETED' AND datetime(completed_at)>=datetime('now','-15 minutes')
+      AND datetime(completed_at)<=datetime('now') LIMIT 1`)
+      .bind(scope.companyId,scope.branchId,reference,scope.actorId).first();
+    if(!sale)return json({error:"guest_notice_unavailable"},404,context.requestId);
+    const outcome=await dispatchGuestReceiptNotice(env,scope,value,transport);
+    return json({data:{status:outcome.status}},200,context.requestId);
+  }
+  // Read-only recovery after a lost response. The key is not proof of ownership.
+  if (url.pathname === "/v1/retail/cash-sale-status" && request.method === "GET") {
+    const access = await requireWorkArea(request, membership, context, "RETAIL", ["OWNER","ADMIN","MANAGER","CASHIER"]);
+    if (access.response) return access.response;
+    const key=request.headers.get("idempotency-key") || "";
+    if (!/^[A-Za-z0-9._:-]{8,80}$/.test(key)) return json({error:"idempotency_key_required",requestId:context.requestId},400,context.requestId);
+    const row=await env.DB.prepare(
+      "SELECT receipt_number,status,total_amount,currency FROM sales WHERE company_id=?1 AND branch_id=?2 AND actor_id=?3 AND idempotency_key=?4 LIMIT 1"
+    ).bind(context.companyId,context.scopedBranchId,identity.userId,key).first();
+    if (!row) return json({error:"cash_sale_not_observed",requestId:context.requestId},404,context.requestId);
+    return json({data:{receiptNumber:row.receipt_number,status:row.status,totalAmount:row.total_amount,currency:row.currency},requestId:context.requestId},200,context.requestId);
+  }
   if (url.pathname === "/v1/retail/collection-quote" && request.method === "POST") {
     return quoteRetailCollection(request, env, membership, context);
   }

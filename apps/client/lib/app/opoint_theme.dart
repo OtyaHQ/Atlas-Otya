@@ -1,7 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 abstract final class OpointTheme {
-  static const Color _brand = Color(0xFF0758CF);
+  static const Color _brand = Color(0xFF17665D);
 
   static ThemeData light() {
     final scheme = ColorScheme.fromSeed(
@@ -12,7 +12,7 @@ abstract final class OpointTheme {
     return ThemeData(
       useMaterial3: true,
       colorScheme: scheme,
-      scaffoldBackgroundColor: const Color(0xFFF6F9FD),
+      scaffoldBackgroundColor: const Color(0xFFF4F8F6),
       appBarTheme: AppBarTheme(
         backgroundColor: scheme.surface,
         foregroundColor: scheme.onSurface,
@@ -21,7 +21,7 @@ abstract final class OpointTheme {
         centerTitle: false,
       ),
       dividerTheme: const DividerThemeData(
-        color: Color(0xFFDCE4EF),
+        color: Color(0xFFDCE8E5),
         thickness: 1,
         space: 1,
       ),

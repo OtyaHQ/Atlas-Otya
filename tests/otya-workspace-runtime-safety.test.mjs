@@ -6,7 +6,7 @@ import { registerHooks } from "node:module";
 // replaced. No real authentication service, provider or account is contacted.
 const hooks = registerHooks({
   resolve(specifier, context, next) {
-    if (specifier === "./otya-runtime" && context.parentURL?.endsWith("/browser-views.ts")) return next("./otya-runtime.ts", context);
+    if (specifier === "./otya-runtime" && (context.parentURL?.endsWith("/browser-views.ts") || context.parentURL?.endsWith("/retail-checkout.ts"))) return next("./otya-runtime.ts", context);
     if (specifier === "server-only") return { url: "data:text/javascript,export%20{}", shortCircuit: true };
     if (specifier === "cloudflare:workers") {
       return { url: "data:text/javascript,export%20const%20env%3DglobalThis.__opointTestBindings", shortCircuit: true };
@@ -408,4 +408,144 @@ test("catalog creation reports duplicate SKU and ambiguous failure without upstr
     assert.equal(response.status,expected);
     assert.deepEqual(await response.json(),{error});
   }
+});
+
+
+const {retailCheckout}=await import("../lib/server/retail-checkout.ts");
+
+test("cash checkout refuses insecure scope, inactive membership, unreviewed prices and old backend versions",async()=>{
+  identity=verifiedIdentity();
+  const endpoint="https://opoint.invalid/api/otyapoint/retail-checkout?companyId=company-a&branchId=branch-a";
+  const key="aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+  const sale={action:"sale",items:[{productId:"product-a",quantity:1}],cashSessionId:"drawer-a",expectedTotalAmount:1500,cashReceived:true};
+  const req=(body,origin="https://opoint.invalid",url=endpoint)=>new Request(url,{method:"POST",headers:{origin,"content-type":"application/json",cookie:ACCESS_COOKIE+"=synthetic","idempotency-key":key},body:JSON.stringify(body)});
+  company={data:{userId:"synthetic",memberships:[{company_id:"company-a",status:"ACTIVE",company_status:"ACTIVE",role_key:"MANAGER"}]}};
+  browserRequests.length=0;
+  assert.equal((await retailCheckout(req(sale,"https://evil.invalid"))).status,403);
+  assert.equal((await retailCheckout(req(sale,"https://opoint.invalid",endpoint+"&branchId=branch-b"))).status,400);
+  assert.equal((await retailCheckout(req({...sale,cashReceived:false}))).status,400);
+  assert.equal((await retailCheckout(req({...sale,customerSubject:"forged"}))).status,400);
+  assert.equal((await retailCheckout(req({...sale,expectedTotalAmount:0}))).status,400);
+  assert.equal(browserRequests.length,0);
+  company.data.memberships[0].role_key="CASHIER";
+  assert.equal((await retailCheckout(req(sale))).status,403);
+  company.data.memberships[0].role_key="MANAGER";
+  company.data.memberships[0].company_status="SETUP";
+  assert.equal((await retailCheckout(req(sale))).status,423);
+  company.data.memberships[0].company_status="ACTIVE";
+  browserResponse=()=>Response.json({salesPostingEnabled:true});
+  assert.equal((await retailCheckout(req(sale))).status,503);
+  assert.deepEqual(browserRequests.map(r=>new URL(r.url).pathname),["/v1/capabilities"]);
+});
+
+test("cash checkout confines quotes, drawers, consent and recovery to private exact scoped requests",async()=>{
+  identity=verifiedIdentity();
+  company={data:{userId:"synthetic",memberships:[{company_id:"company-a",status:"ACTIVE",company_status:"ACTIVE",role_key:"MANAGER"}]}};
+  const key="aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+  const req=body=>new Request("https://opoint.invalid/api/otyapoint/retail-checkout?companyId=company-a&branchId=branch-a",{method:"POST",headers:{origin:"https://opoint.invalid","content-type":"application/json",cookie:ACCESS_COOKIE+"=synthetic","idempotency-key":key},body:JSON.stringify(body)});
+  const sale={action:"sale",items:[{productId:"product-a",quantity:1}],cashSessionId:"drawer-a",expectedTotalAmount:1500,cashReceived:true};
+  let cap=true, automatic=false, malformed=false;
+  browserResponse=()=>{
+    const r=browserRequests.at(-1),path=new URL(r.url).pathname;
+    if(path==="/v1/capabilities")return Response.json({reviewedCashCheckout:cap,automaticCustomerReceipts:automatic});
+    assert.equal(r.headers.get("x-company-id"),"company-a");assert.equal(r.headers.get("x-branch-id"),"branch-a");
+    if(path==="/v1/cash/sessions")return Response.json({data:[
+      {id:"drawer-a",branch_id:"branch-a",work_area:"RETAIL",status:"OPEN",opened_by:"synthetic",cash_account_name:"Main",expected_closing_amount:999},
+      {id:"drawer-b",branch_id:"branch-a",work_area:"RETAIL",status:"OPEN",opened_by:"other",cash_account_name:"Other"},
+      {id:"drawer-c",branch_id:"branch-b",work_area:"RETAIL",status:"OPEN",opened_by:"synthetic",cash_account_name:"Other branch"}]});
+    if(path==="/v1/retail/collection-quote")return Response.json({data:{status:"QUOTE_ONLY",currency:"UGX",paymentInitiated:false,stockReserved:false,totalAmount:malformed?1600:1500,lines:[{productId:"product-a",quantity:1,name:"Product",sku:"SKU",unitPriceAmount:1500,lineTotalAmount:1500,unitCostAmount:800}]}});
+    if(path==="/v1/sales")return Response.json({data:{receiptNumber:"OTY-reference",status:"COMPLETED",currency:"UGX",totalAmount:malformed?1600:1500,cashSessionId:"drawer-a",issuedReceiptId:"receipt-a",customerPhone:"private"}},{status:201});
+    if(path==="/v1/retail/cash-sale-status")return Response.json({data:{receiptNumber:"OTY-reference",status:"COMPLETED",currency:"UGX",totalAmount:1500,actor_id:"private"}});
+    throw new Error("unexpected");
+  };
+  browserRequests.length=0;
+  const sessions=await retailCheckout(req({action:"sessions"}));assert.equal(sessions.status,200);assert.deepEqual(await sessions.json(),{data:[{id:"drawer-a",name:"Main"}],automaticCustomerReceipts:false});
+  const quote=await retailCheckout(req({action:"quote",items:sale.items}));assert.equal(quote.status,200);assert.doesNotMatch(await quote.text(),/unitCostAmount/);
+  malformed=true;assert.equal((await retailCheckout(req({action:"quote",items:sale.items}))).status,503);malformed=false;
+  const noPhone=await retailCheckout(req({...sale,customerPhone:"+256700000001",customerReceiptRequested:true}));assert.equal(noPhone.status,503);
+  automatic=true;
+  const issued=await retailCheckout(req({...sale,customerPhone:"+256700000001",customerReceiptRequested:true}));assert.equal(issued.status,201);assert.deepEqual((await issued.json()).data,{receiptNumber:"OTY-reference",status:"COMPLETED",currency:"UGX",totalAmount:1500});
+  const upstream=browserRequests.at(-1);assert.equal(upstream.headers.get("idempotency-key"),key);
+  assert.deepEqual(await upstream.json(),{paymentMethod:"CASH",items:sale.items,cashSessionId:"drawer-a",expectedTotalAmount:1500,customerPhone:"+256700000001",customerReceiptRequested:true});
+  const recovery=await retailCheckout(req({action:"status"}));assert.equal(recovery.status,200);assert.doesNotMatch(await recovery.text(),/actor_id|private/);
+  assert.equal(browserRequests.at(-1).headers.get("idempotency-key"),key);
+  malformed=true;assert.equal((await retailCheckout(req(sale))).status,503);
+});
+
+test("overview shows primary tasks without exposing secondary navigation as home actions", async () => {
+  const {workspaceDestinations,workspaceHomeActions,resolveWorkspaceSection}=await import("../app/workspace/workspace-navigation.ts");
+  const owner=workspaceDestinations({active:true,manage:true,finance:true,setup:true});
+  const home=workspaceHomeActions(owner);
+  assert.deepEqual(home.map(x=>x.id),["purchases","catalog","finance","staff"]);
+  assert.ok(home.every(x=>!x.label.toLowerCase().includes("receipt")));
+  for(const id of ["duties","invitations","activation"]){
+    assert.equal(home.some(x=>x.id===id),false);
+    assert.equal(resolveWorkspaceSection("#workspace-"+id,owner),id);
+  }
+  const cashier=workspaceDestinations({active:true,manage:false,finance:false,setup:false});
+  assert.deepEqual(workspaceHomeActions(cashier).map(x=>x.id),["purchases","catalog"]);
+  assert.equal(resolveWorkspaceSection("#workspace-finance",cashier),"overview");
+});
+
+test("browser print fetches current scoped receipt and refuses stale or voided copies", async () => {
+  const { fetchCurrentCustomerReceipt } = await import("../app/workspace/customer-receipt-print.ts");
+  const reference = "TX-123";
+  const receipt = { reference, total: 2500 };
+  const record = { receiptNumber: reference, saleStatus: "COMPLETED", paymentState: "CASH_RECORDED",
+    paymentMethod: "CASH", receiptStatus: "ISSUED", totalAmount: 2500, customerReceipt: receipt };
+  const controller = new AbortController();
+  let data = record, status = 200, calls = 0;
+  const request = async (path, options) => {
+    calls++;
+    const url = new URL(path, "https://atlas.invalid");
+    assert.equal(url.pathname, "/api/otyapoint/browser-views");
+    assert.equal(url.searchParams.get("companyId"), "company-a");
+    assert.equal(url.searchParams.get("branchId"), "branch-a");
+    assert.equal(url.searchParams.get("receipt"), reference);
+    assert.equal(url.searchParams.get("view"), "purchase-lookup");
+    assert.equal(options.method, "GET");
+    assert.equal(options.cache, "no-store");
+    assert.equal(options.credentials, "same-origin");
+    assert.equal(options.signal, controller.signal);
+    return Response.json({data}, {status});
+  };
+  const check = () => fetchCurrentCustomerReceipt("company-a", "branch-a", reference, controller.signal, request);
+  assert.deepEqual(await check(), receipt);
+  for (const invalid of [{...record, receiptStatus:"VOIDED"}, {...record, paymentState:"REVERSAL_REVIEW"},
+    {...record, receiptNumber:"TX-456"}, {...record, customerReceipt:{...receipt,total:1}}, {...record, customerReceipt:null}]) {
+    data=invalid; assert.equal(await check(), null);
+  }
+  data=record; status=403; assert.equal(await check(), null);
+  status=200; controller.abort(); assert.equal(await check(),null);
+  assert.equal(calls,8);
+});
+
+test("guest notification checks explicit consent and capability, and never forwards arbitrary text or response secrets",async()=>{
+  identity=verifiedIdentity();
+  company={data:{userId:"synthetic",memberships:[{company_id:"company-a",status:"ACTIVE",company_status:"ACTIVE",role_key:"MANAGER"}]}};
+  const request=(body,origin="https://opoint.invalid")=>new Request("https://opoint.invalid/api/otyapoint/retail-checkout?companyId=company-a&branchId=branch-a",{method:"POST",headers:{origin,"content-type":"application/json",cookie:ACCESS_COOKIE+"=synthetic"},body:JSON.stringify(body)});
+  const action={action:"guest-notice",receiptReference:"OTY-fixture",phone:"+256700000001",customerConfirmed:true,phoneConfirmed:true};
+  let enabled=false;
+  browserResponse=()=>{
+    const r=browserRequests.at(-1), path=new URL(r.url).pathname;
+    if(path==="/v1/capabilities")return Response.json({reviewedCashCheckout:true,guestReceiptSms:enabled});
+    assert.equal(path,"/v1/retail/guest-receipt-notice");
+    assert.equal(r.headers.get("x-company-id"),"company-a");
+    assert.equal(r.headers.get("x-branch-id"),"branch-a");
+    assert.equal(r.headers.has("idempotency-key"),false);
+    return Response.json({data:{status:"ACCEPTED",phone:"private",token:"private"}});
+  };
+  browserRequests.length=0;
+  assert.equal((await retailCheckout(request({...action,customerConfirmed:false}))).status,400);
+  assert.equal((await retailCheckout(request({...action,phoneConfirmed:false}))).status,400);
+  assert.equal((await retailCheckout(request({...action,message:"arbitrary"}))).status,400);
+  assert.equal((await retailCheckout(request(action,"https://evil.invalid"))).status,403);
+  assert.equal(browserRequests.length,0);
+  assert.equal((await retailCheckout(request(action))).status,503);
+  assert.deepEqual(browserRequests.map(r=>new URL(r.url).pathname),["/v1/capabilities"]);
+  enabled=true;
+  const accepted=await retailCheckout(request(action));
+  assert.equal(accepted.status,200);
+  assert.deepEqual(await accepted.json(),{data:{status:"ACCEPTED"}});
+  assert.deepEqual(await browserRequests.at(-1).json(),{channel:"PRINT_SMS",receiptReference:action.receiptReference,phone:action.phone,customerConfirmed:true,phoneConfirmed:true});
 });

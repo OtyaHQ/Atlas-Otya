@@ -4,7 +4,7 @@ export type WorkspaceDestination = { id: WorkspaceSection; label: string; group:
 const entries: WorkspaceDestination[] = [
   {id:"overview", label:"Overview", group:"Workspace", description:"Your business at a glance"},
   {id:"catalog", label:"Products", group:"Business operations", description:"Find products, SKUs and retail prices"},
-  {id:"purchases", label:"Sales & receipts", group:"Business operations", description:"Find a sale and verify its payment record"},
+  {id:"purchases", label:"Sales & transactions", group:"Business operations", description:"Record sales and review transaction history"},
   {id:"finance", label:"Finance", group:"Business operations", description:"Review money, expenses and reconciliation"},
   {id:"staff", label:"Staff", group:"Team & access", description:"Review staff memberships and access"},
   {id:"duties", label:"Work assignments", group:"Team & access", description:"Manage Retail and Mobile Money duties"},
@@ -32,4 +32,11 @@ export function requireWorkspaceList<T>(reply:{data?:T[]}):T[] {
     throw new Error("Some workspace records could not be loaded. Refresh to try again.");
   }
   return reply.data;
+}
+
+// Home is an overview, not a mirror of the entire navigation. Secondary
+// workforce and setup tools remain available through their own destinations.
+export function workspaceHomeActions(destinations: readonly WorkspaceDestination[]): WorkspaceDestination[] {
+  const primary: WorkspaceSection[] = ["purchases", "catalog", "finance", "staff"];
+  return primary.flatMap(id => destinations.filter(item => item.id === id));
 }

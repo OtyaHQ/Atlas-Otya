@@ -118,3 +118,11 @@
 .atlas-onboarding-stages article{display:grid;align-content:start;gap:8px;min-width:0;padding:16px;border:1px solid var(--workspace-border);border-radius:12px;background:var(--workspace-soft);color:var(--workspace-text)}
 .atlas-onboarding-stages span,.atlas-onboarding-stages small{color:var(--workspace-muted);font-size:13px;line-height:1.5}
 .atlas-onboarding-stages a{display:inline-flex;align-items:center;min-height:44px;color:var(--workspace-accent);font-weight:650;overflow-wrap:anywhere}
+
+/* Secondary records use disclosure; checkout and transaction history are separate views. */
+.atlas-overview-details>summary{cursor:pointer;font-size:16px;font-weight:700;min-height:44px;padding:10px 0}
+.atlas-overview-details[open]>summary{margin-bottom:10px}
+.atlas-sales-switch{display:flex;flex-wrap:wrap;gap:6px;padding:5px;margin:0 0 18px;border:1px solid var(--workspace-border);border-radius:12px;background:var(--workspace-soft)}
+.atlas-sales-switch>button{flex:1;min-width:120px;border:1px solid transparent;border-radius:8px;background:transparent;color:var(--workspace-text);font-weight:700;padding:10px 16px}
+.atlas-sales-switch>button[aria-pressed="true"]{background:var(--workspace-panel);border-color:var(--workspace-control-border);color:var(--workspace-ink);box-shadow:0 1px 3px #00000010}
+.atlas-checkout-pane[hidden]{display:none!important}
