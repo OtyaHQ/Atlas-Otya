@@ -145,6 +145,8 @@ jobs:
         run: node --test scripts/hybrid-payment-boundary.test.mjs
       - name: Test production backup workflow contract
         run: node --test scripts/backup-workflow-contract.test.mjs scripts/verify-staging-token.test.mjs
+      - name: Test private Atlas production dashboard deployment contract
+        run: node --test scripts/deploy-atlas-dashboard-production.test.mjs
       - name: Test checksum-gated Opoint production migrations and deployment order
         run: node --test scripts/apply-opoint-production-migrations.test.mjs scripts/deploy-opoint-production-workflow.test.mjs
 
