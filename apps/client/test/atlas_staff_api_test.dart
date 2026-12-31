@@ -32,7 +32,10 @@ void main() {
           expect(request.headers['x-company-id'], 'company-a');
           expect(request.headers['x-branch-id'], 'branch-a');
           expect(request.headers['idempotency-key'], key);
-          expect(jsonDecode(request.body)['paymentMethod'], 'CASH');
+          expect(
+            (jsonDecode(request.body) as Map<String, dynamic>)['paymentMethod'],
+            'CASH',
+          );
           expect(request.followRedirects, false);
           return http.Response('{"data":{"receiptNumber":"R-1"}}', 201);
         }),

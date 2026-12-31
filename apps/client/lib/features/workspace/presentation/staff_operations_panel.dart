@@ -91,12 +91,13 @@ class _StaffOperationsPanelState extends State<StaffOperationsPanel> {
     try {
       await work();
     } on AtlasStaffFailure catch (e) {
-      if (mounted)
+      if (mounted) {
         message = e.status == 401
             ? 'Sign in again to renew access. No unconfirmed sale is retried automatically.'
             : e.status == 403
             ? 'Your branch or duty does not permit this operation.'
             : 'Atlas could not confirm this request. Check the existing record before retrying.';
+      }
     } catch (_) {
       if (mounted) message = 'Could not confirm the result. Check your connection and any pending checkout.';
     } finally {
@@ -119,8 +120,9 @@ class _StaffOperationsPanelState extends State<StaffOperationsPanel> {
         if (value is! Map<String, dynamic> ||
             !AtlasStaffApi.validId(value['branch']) ||
             value['key'] is! String ||
-            !RegExp(r'^[a-f0-9]{32}$').hasMatch(value['key'] as String))
+            !RegExp(r'^[a-f0-9]{32}$').hasMatch(value['key'] as String)) {
           throw const AtlasStaffFailure(503);
+        }
         pending = value;
       }
       ready = true;
@@ -253,8 +255,9 @@ class _StaffOperationsPanelState extends State<StaffOperationsPanel> {
         !AtlasStaffApi.ugx(total) ||
         total == 0 ||
         raw is! List ||
-        raw.length != cart.length)
+        raw.length != cart.length) {
       throw const AtlasStaffFailure(503);
+    }
     final remaining = Map<String, int>.from(cart);
     var sum = 0;
     for (final row in raw) {
@@ -265,15 +268,18 @@ class _StaffOperationsPanelState extends State<StaffOperationsPanel> {
           !AtlasStaffApi.ugx(row['lineTotalAmount']) ||
           row['quantity'] is! int ||
           (row['quantity'] as int) * (row['unitPriceAmount'] as int) !=
-              row['lineTotalAmount'])
+              row['lineTotalAmount']) {
         throw const AtlasStaffFailure(503);
+      }
       sum += row['lineTotalAmount'] as int;
     }
-    if (remaining.isNotEmpty || sum != total)
+    if (remaining.isNotEmpty || sum != total) {
       throw const AtlasStaffFailure(503);
+    }
     quote = {
       'total': sum,
       'lines': raw
+          .cast<Map<String, dynamic>>()
           .map(
             (r) => {
               'name': r['name'],
@@ -295,12 +301,14 @@ class _StaffOperationsPanelState extends State<StaffOperationsPanel> {
           drawer == null ||
           cart.isEmpty ||
           !checkout ||
-          pending != null)
+          pending != null) {
         return;
+      }
       if (link &&
           (!linkAvailable ||
-              !RegExp(r'^\+256[0-9]{9}$').hasMatch(phone.text.trim())))
+              !RegExp(r'^\+256[0-9]{9}$').hasMatch(phone.text.trim()))) {
         return;
+      }
       final saved = await store.read(key: storageKey);
       if (!mounted) return;
       if (saved != null) {
@@ -332,12 +340,14 @@ class _StaffOperationsPanelState extends State<StaffOperationsPanel> {
     try {
       final caps = await call(AtlasStaffOperation.capabilities);
       if (!mounted) return;
-      if (caps['reviewedCashCheckout'] != true)
+      if (caps['reviewedCashCheckout'] != true) {
         throw const AtlasStaffFailure(503);
+      }
       if (!recover &&
           attempt!.containsKey('customerPhone') &&
-          caps['automaticCustomerReceipts'] != true)
+          caps['automaticCustomerReceipts'] != true) {
         throw const AtlasStaffFailure(503);
+      }
       final data = AtlasStaffApi.object(
         await call(
           recover
@@ -357,8 +367,9 @@ class _StaffOperationsPanelState extends State<StaffOperationsPanel> {
               (data['status'] != 'COMPLETED' ||
                   data['totalAmount'] != attempt!['expectedTotalAmount'] ||
                   data['cashSessionId'] != attempt!['cashSessionId'] ||
-                  !AtlasStaffApi.validId(data['issuedReceiptId']))))
+                  !AtlasStaffApi.validId(data['issuedReceiptId'])))) {
         throw const AtlasStaffFailure(503);
+      }
       await store.delete(key: storageKey);
       if (!mounted) return;
       pending = null;
@@ -403,8 +414,9 @@ class _StaffOperationsPanelState extends State<StaffOperationsPanel> {
     if (data['receiptNumber'] != reference ||
         data['currency'] != 'UGX' ||
         !AtlasStaffApi.ugx(data['totalAmount']) ||
-        data['paymentState'] is! String)
+        data['paymentState'] is! String) {
       throw const AtlasStaffFailure(503);
+    }
     receipt = {
       'ref': reference,
       'amount': data['totalAmount'],
@@ -622,7 +634,7 @@ class _StaffOperationsPanelState extends State<StaffOperationsPanel> {
                   amount(quote!['total']),
                   style: Theme.of(context).textTheme.headlineSmall,
                 ),
-                for (final line in quote!['lines'] as List)
+                for (final line in quote!['lines'] as List<Map<String, dynamic>>)
                   ListTile(
                     title: Text(str(line['name'])),
                     subtitle: Text('Quantity ${line['quantity']}'),

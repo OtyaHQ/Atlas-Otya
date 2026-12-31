@@ -46,8 +46,9 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
   void didUpdateWidget(covariant WorkspaceShell oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.selectedCompanyId != widget.selectedCompanyId ||
-        !allowed.contains(_selectedSection))
+        !allowed.contains(_selectedSection)) {
       _selectedSection = WorkspaceSection.overview;
+    }
   }
 
   @override
@@ -139,7 +140,7 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
           Expanded(
             child: _WorkspaceContent(
               key: ValueKey(
-                widget.selectedCompanyId + ":" + _selectedSection.name,
+                '${widget.selectedCompanyId}:${_selectedSection.name}',
               ),
               section: _selectedSection,
               identitySubject: widget.identitySubject,

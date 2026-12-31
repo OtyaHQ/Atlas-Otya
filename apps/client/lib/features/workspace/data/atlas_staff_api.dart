@@ -35,9 +35,9 @@ class AtlasStaffApi {
     required http.Client client,
     required String apiBase,
     required Future<String?> Function() accessToken,
-  }) : _client = client,
-       _base = Uri.parse(apiBase),
-       _accessToken = accessToken {
+  }) : this._(client, Uri.parse(apiBase), accessToken);
+
+  AtlasStaffApi._(this._client, this._base, this._accessToken) {
     if (_base.scheme != 'https' ||
         _base.host.isEmpty ||
         _base.userInfo.isNotEmpty ||
@@ -89,8 +89,9 @@ class AtlasStaffApi {
       if (token == null ||
           token.isEmpty ||
           token.length > 8192 ||
-          RegExp(r'\s').hasMatch(token))
+          RegExp(r'\s').hasMatch(token)) {
         throw const AtlasStaffFailure(401, 'sign_in_required');
+      }
       final query = <String, String>{
         if (search != null && search.isNotEmpty) 'q': search,
         if (receipt != null) 'receipt': receipt,
@@ -114,17 +115,20 @@ class AtlasStaffApi {
       if (body != null) req.body = jsonEncode(body);
       return await (() async {
         final response = await _client.send(req);
-        if (response.statusCode >= 300 && response.statusCode < 400)
+        if (response.statusCode >= 300 && response.statusCode < 400) {
           throw const AtlasStaffFailure(503);
+        }
         final bytes = <int>[];
         await for (final chunk in response.stream) {
-          if (bytes.length + chunk.length > 1024 * 1024)
+          if (bytes.length + chunk.length > 1024 * 1024) {
             throw const AtlasStaffFailure(503);
+          }
           bytes.addAll(chunk);
         }
         final decoded = jsonDecode(utf8.decode(bytes));
-        if (decoded is! Map<String, dynamic>)
+        if (decoded is! Map<String, dynamic>) {
           throw const AtlasStaffFailure(503);
+        }
         if (response.statusCode < 200 || response.statusCode >= 300) {
           final error = decoded['error'];
           throw AtlasStaffFailure(
@@ -136,8 +140,9 @@ class AtlasStaffApi {
                 : 'unavailable',
           );
         }
-        if (op == AtlasStaffOperation.cashSale && response.statusCode != 201)
+        if (op == AtlasStaffOperation.cashSale && response.statusCode != 201) {
           throw const AtlasStaffFailure(503);
+        }
         return decoded;
       })().timeout(const Duration(seconds: 15));
     } on AtlasStaffFailure {
@@ -154,15 +159,17 @@ class AtlasStaffApi {
     final data = value['data'];
     if (data is! List ||
         data.length > max ||
-        data.any((x) => x is! Map<String, dynamic>))
+        data.any((x) => x is! Map<String, dynamic>)) {
       throw const AtlasStaffFailure(503, 'invalid_response');
+    }
     return data.cast<Map<String, dynamic>>();
   }
 
   static Map<String, dynamic> object(Map<String, dynamic> value) {
     final data = value['data'];
-    if (data is! Map<String, dynamic>)
+    if (data is! Map<String, dynamic>) {
       throw const AtlasStaffFailure(503, 'invalid_response');
+    }
     return data;
   }
 
