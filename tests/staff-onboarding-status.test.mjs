@@ -21,5 +21,12 @@ test("the canonical workspace reconciles failed invitation writes and suppresses
   const source=readFileSync(new URL("../app/workspace/workspace-client.tsx",import.meta.url),"utf8");
   assert.match(source,/invitationInFlight\.current = true/);
   assert.match(source,/catch \(reason\) \{\s*\/\/ A failed email[\s\S]*?await loadCompany\(companyId, role, membership\?\.company_status\)/);
-  assert.match(source,/Review recent invitations before sending another/);
+  assert.match(source,/Review recent registrations before trying again/);
+});
+
+test("direct registration is awaiting linking, not a failed delivery",()=>{
+  const record={...pending,id:"registration-v1-example",delivery_status:"PENDING"};
+  assert.equal(invitationStage(record,now).label,"Awaiting account linking");
+  assert.equal(invitationStage({...record,status:"ACCEPTED"},now).label,"Account linked");
+  assert.equal(invitationStage({...record,expires_at:new Date(now).toISOString()},now).stage,"attention");
 });

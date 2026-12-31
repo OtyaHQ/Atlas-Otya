@@ -251,7 +251,7 @@ export default function OtyaWorkspace() {
     setNotice("");
     setCompanyBusy(true);
     try {
-      await api("/api/otyapoint/workforce/invitations?companyId=" + encodeURIComponent(companyId), {
+      await api("/api/otyapoint/workforce/registrations?companyId=" + encodeURIComponent(companyId), {
         method: "POST",
         body: JSON.stringify({
           email: inviteEmail.trim().toLowerCase(),
@@ -264,12 +264,12 @@ export default function OtyaWorkspace() {
       setInviteEmail("");
       setInviteRole("CASHIER");
       setInviteBranch("");
-      setNotice("Invitation accepted by the email delivery service. Staff access remains disabled until acceptance and management approval.");
+      setNotice("Staff registered. Ask the worker to sign in with their registered email and link their account. Access remains disabled until management approval.");
       await loadCompany(companyId, role, membership?.company_status);
     } catch (reason) {
-      // A failed email can still leave a committed pending invitation. Reconcile by reading, never by replaying the write.
+      // A failed email or registration response can leave a committed pending record. Reconcile by reading, never by replaying the write.
       await loadCompany(companyId, role, membership?.company_status);
-      setError((reason instanceof Error ? reason.message : "Could not create the invitation.") + " Review recent invitations before sending another.");
+      setError((reason instanceof Error ? reason.message : "Could not register the staff member.") + " Review recent registrations before trying again.");
     } finally {
       invitationInFlight.current = false;
       setCompanyBusy(false);
@@ -372,10 +372,10 @@ export default function OtyaWorkspace() {
         method: "POST",
         body: JSON.stringify({ reason: "Revoked by an authorized company manager." }),
       });
-      setNotice("Pending invitation revoked.");
+      setNotice("Pending registration revoked.");
       await loadCompany(companyId, role, membership?.company_status);
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Could not revoke the invitation.");
+      setError(reason instanceof Error ? reason.message : "Could not revoke the registration.");
     } finally {
       setCompanyBusy(false);
     }
@@ -513,22 +513,22 @@ export default function OtyaWorkspace() {
           <section style={panel}>
             {!pendingMembershipsLoaded ? (
               <>
-                <h2>Checking company invitations</h2>
+                <h2>Checking staff access</h2>
                 <p style={muted}>Atlas could not confirm whether this Otya Account already has a pending company membership.</p>
                 <button type="button" onClick={() => window.location.reload()} style={secondaryButton}>Retry company access check</button>
               </>
             ) : pendingMemberships.length > 0 ? (
               <>
                 <h2>No active company membership</h2>
-                <p style={muted}>Your accepted invitation is pending approval. An Owner or Administrator must activate it before you can access company operations.</p>
-                <p style={muted}>Already have another invitation code? <a href="/workspace/invitations/accept" style={link}>Accept your invitation</a></p>
+                <p style={muted}>Your staff registration is pending approval. An Owner or Administrator must activate it before you can access company operations.</p>
+                <p style={muted}>Need to link a staff registration? <a href="/workspace/invitations/accept" style={link}>Link staff registration</a></p>
               </>
             ) : (
               <>
                 <h2>Company access required</h2>
-                <p style={muted}>Atlas is for authorized Otya staff. Contact your administrator for an invitation. No additional company setup is required.</p>
-                {!session.user.emailVerified && <p style={muted}>Verify your Otya Account email before accepting your invitation.</p>}
-                <p style={muted}>Already have an invitation code? <a href="/workspace/invitations/accept" style={link}>Accept your invitation</a></p>
+                <p style={muted}>Atlas is for authorized Otya staff. Management must register you before you can link your account.</p>
+                {!session.user.emailVerified && <p style={muted}>Verify your Otya Account email before linking your registration.</p>}
+                <p style={muted}>Already registered by management? <a href="/workspace/invitations/accept" style={link}>Link staff registration</a></p>
               </>
             )}
           </section>
@@ -545,7 +545,7 @@ export default function OtyaWorkspace() {
                 <article><span>Accessible branches</span><strong>{companyDataReady ? branches.length : "—"}</strong><small>{companyDataReady ? "Available to you" : "Not available yet"}</small></article>
                 <article><span>Your work assignments</span><strong>{companyDataReady ? assignments.length : "—"}</strong><small>{companyDataReady ? "Assigned work areas" : "Not available yet"}</small></article>
                 {canManageStaff && <article><span>Active staff</span><strong>{companyDataReady ? staff.filter(person=>person.membership_status==="ACTIVE").length : "—"}</strong><small>{companyDataReady ? "Company memberships" : "Not available yet"}</small></article>}
-                {canInvite && <article><span>Pending invitations</span><strong>{companyDataReady ? invitations.filter(item=>item.status==="PENDING").length : "—"}</strong><small>{companyDataReady ? "Awaiting acceptance" : "Not available yet"}</small></article>}
+                {canInvite && <article><span>Pending registrations</span><strong>{companyDataReady ? invitations.filter(item=>item.status==="PENDING").length : "—"}</strong><small>{companyDataReady ? "Awaiting account linking" : "Not available yet"}</small></article>}
               </div>
               <div className="atlas-home-details">
                 <section className="atlas-home-card"><h2>Branch access</h2>{!companyDataReady ? <p style={muted}>Branch information is loading or unavailable.</p> : branches.length ? branches.map(item=><div key={item.id} style={assignmentRow}><strong>{item.name}</strong><span style={smallMuted}>{[item.town_council,item.district].filter(Boolean).join(", ")}</span></div>):<p style={muted}>No active branches available to you.</p>}</section>
@@ -555,7 +555,7 @@ export default function OtyaWorkspace() {
 
             {activeSection === "activation" && canManageStaff && membership.company_status === "SETUP" && <section id="workspace-activation" tabIndex={-1} style={panel}>
               <div style={sectionHeader}>
-                <div><p style={eyebrow}>COMPANY ACTIVATION</p><h2>Complete setup before operations</h2><p style={muted}>The company remains in SETUP until its legal profile and compliance review are resolved. Staff, invitations, branches and work assignments can be prepared, but operational writes remain blocked.</p></div>
+                <div><p style={eyebrow}>COMPANY ACTIVATION</p><h2>Complete setup before operations</h2><p style={muted}>The company remains in SETUP until its legal profile and compliance review are resolved. Staff, registrations, branches and work assignments can be prepared, but operational writes remain blocked.</p></div>
                 <span style={counter}>{activationReadiness?.readyToActivate ? "READY" : "SETUP"}</span>
               </div>
               {activationReadiness ? (
@@ -619,7 +619,7 @@ export default function OtyaWorkspace() {
             </div>}
 
             {activeSection === "staff" && canManageStaff && <section id="workspace-staff" tabIndex={-1} style={panel}>
-              <div style={sectionHeader}><div><p style={eyebrow}>WORKFORCE</p><h2>Staff directory</h2><p style={muted}>Review accepted invitations, verify employment and identity through the approved process, then activate access. Assign Retail and Mobile Money duties separately.</p></div><span style={counter}>{companyDataReady ? staff.length : "—"} staff</span></div>
+              <div style={sectionHeader}><div><p style={eyebrow}>WORKFORCE</p><h2>Staff directory</h2><p style={muted}>Review linked staff registrations, verify employment and identity through the approved process, then activate access. Assign Retail and Mobile Money duties separately.</p></div><span style={counter}>{companyDataReady ? staff.length : "—"} staff</span></div>
               <p style={muted}>Pending review: {companyDataReady ? onboarding.review : "—"} · Active: {companyDataReady ? onboarding.active : "—"}. Record a meaningful review reason; do not enter national ID numbers or private documents here.</p>
               {!companyDataReady ? <p role="status" style={muted}>Staff records are loading or unavailable. Return to Overview to refresh.</p> : staff.length === 0 ? <p style={muted}>No staff memberships were returned for this company scope.</p> : (
                 <div style={tableWrap} tabIndex={0} role="region" aria-label="Scrollable business records"><table style={table}><thead><tr><th scope="col">STAFF</th><th scope="col">ROLE</th><th scope="col">BRANCH</th><th scope="col">MEMBERSHIP</th><th scope="col">ACCESS CONTROL</th></tr></thead><tbody>
@@ -669,14 +669,14 @@ export default function OtyaWorkspace() {
             </section>}
 
             {activeSection === "invitations" && canInvite && <section id="workspace-invitations" tabIndex={-1} style={panel}>
-              <div style={sectionHeader}><div><p style={eyebrow}>ONBOARDING</p><h2>Staff onboarding</h2><p style={muted}>Invite approved Otya staff, track acceptance, review their membership, then assign duties. No public registration or duplicate staff account is needed.</p></div></div>
+              <div style={sectionHeader}><div><p style={eyebrow}>ONBOARDING</p><h2>Staff onboarding</h2><p style={muted}>Register hired staff, let them link their verified Otya Account, review their membership, then assign duties. No invitation email or duplicate account is required.</p></div></div>
               <div className="atlas-onboarding-stages" aria-label="Onboarding progress">
-                <article><strong>1. Invite</strong><span>{companyDataReady ? onboarding.awaiting : "—"} awaiting acceptance</span><small>Send to the staff member’s own email.</small></article>
+                <article><strong>1. Register</strong><span>{companyDataReady ? onboarding.awaiting : "—"} awaiting account linking</span><small>Use the employee’s own verified email.</small></article>
                 <article><strong>2. Review</strong><span>{companyDataReady ? onboarding.review : "—"} pending review</span><a href={workspaceSectionHash("staff")} onClick={event=>{event.preventDefault();navigate("staff");}}>Review staff</a></article>
                 <article><strong>3. Assign duties</strong><span>{companyDataReady ? onboarding.active : "—"} active memberships</span><a href={workspaceSectionHash("duties")} onClick={event=>{event.preventDefault();navigate("duties");}}>Manage assignments</a></article>
-                <article><strong>Needs attention</strong><span>{companyDataReady ? onboarding.attention : "—"} invitation records</span><small>Review delivery or expiry below.</small></article>
+                <article><strong>Needs attention</strong><span>{companyDataReady ? onboarding.attention : "—"} registration records</span><small>Review expiry or older email records below.</small></article>
               </div>
-              <h3 style={subheading}>Invite a staff member</h3>
+              <h3 style={subheading}>Register a staff member</h3>
               <form onSubmit={sendInvite} style={inviteGrid}>
                 <label style={field}>Full name<input autoComplete="name" required minLength={2} maxLength={120} value={inviteName} onChange={(e) => setInviteName(e.target.value)} style={textInput}/></label>
                 <label style={field}>Staff email<input autoComplete="email" required type="email" maxLength={254} value={inviteEmail} onChange={(e) => setInviteEmail(e.target.value)} style={textInput}/></label>
@@ -685,10 +685,10 @@ export default function OtyaWorkspace() {
                   {role === "OWNER" && <option value="ADMIN">Administrator</option>}
                 </select></label>
                 <label style={field}>Branch<select value={inviteBranch} onChange={(e) => setInviteBranch(e.target.value)} style={textInput}><option value="">Company / to be assigned</option>{branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select></label>
-                <button type="submit" disabled={companyBusy || !companyDataReady} style={primaryButton}>{companyBusy ? "Saving…" : "Send invitation"}</button>
+                <button type="submit" disabled={companyBusy || !companyDataReady} style={primaryButton}>{companyBusy ? "Saving…" : "Register staff"}</button>
               </form>
-              <div style={{ marginTop: 20 }}><h3 style={subheading}>Recent invitations</h3>
-                {!companyDataReady ? <p role="status" style={muted}>Invitation records are loading or unavailable.</p> : invitations.length === 0 ? <p style={muted}>No invitations yet.</p> : <div style={tableWrap} tabIndex={0} role="region" aria-label="Scrollable business records"><table style={table}><thead><tr><th scope="col">INVITEE</th><th scope="col">ROLE</th><th scope="col">BRANCH</th><th scope="col">PROGRESS</th><th scope="col">NEXT STEP</th><th scope="col"></th></tr></thead><tbody>
+              <div style={{ marginTop: 20 }}><h3 style={subheading}>Recent registrations</h3>
+                {!companyDataReady ? <p role="status" style={muted}>Registration records are loading or unavailable.</p> : invitations.length === 0 ? <p style={muted}>No registrations yet.</p> : <div style={tableWrap} tabIndex={0} role="region" aria-label="Scrollable business records"><table style={table}><thead><tr><th scope="col">STAFF MEMBER</th><th scope="col">ROLE</th><th scope="col">BRANCH</th><th scope="col">PROGRESS</th><th scope="col">NEXT STEP</th><th scope="col"></th></tr></thead><tbody>
                   {invitations.map((invite) => { const progress=invitationStage(invite, Date.now()); return <tr key={invite.id}><td><strong>{invite.display_name}</strong><div style={smallMuted}>{invite.email}</div></td><td>{invite.role_key}</td><td>{invite.branch_name || "—"}</td><td><strong>{progress.label}</strong></td><td>{progress.detail}</td><td>{invite.status === "PENDING" && <button disabled={companyBusy} onClick={() => void revokeInvitation(invite)} style={dangerButton}>Revoke</button>}</td></tr>; })}
                 </tbody></table></div>}
               </div>

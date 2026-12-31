@@ -5,6 +5,8 @@ import { readFileSync } from "node:fs";
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
 
 const writeRoutes = [
+  ["app/api/otyapoint/workforce/registrations/route.ts", "/v1/staff/registrations"],
+  ["app/api/otyapoint/workforce/registrations/claim/route.ts", "/v1/staff/registrations/claim"],
   ["app/api/otyapoint/workforce/invitations/route.ts", "/v1/staff/invitations"],
   ["app/api/otyapoint/workforce/invitations/accept/route.ts", "/v1/staff/invitations/accept"],
   ["app/api/otyapoint/workforce/invitations/[invitationId]/revoke/route.ts", "/v1/staff/invitations/"],
@@ -77,7 +79,7 @@ test("ordinary browser workspace never provisions a company; invitations still w
   assert.match(client, /pendingMembershipsLoaded/);
   assert.match(client, /pendingMemberships\.length > 0/);
   assert.match(client, /Company access required/);
-  assert.match(client, /Accept your invitation/);
+  assert.match(client, /Link staff registration/);
   assert.doesNotMatch(client, /bootstrapCompany|FIRST-OWNER SETUP|company\/bootstrap|ownerBootstrapAllowed/);
   const route = read("app/api/otyapoint/company/bootstrap/route.ts");
   assert.match(route, /company_creation_disabled/);

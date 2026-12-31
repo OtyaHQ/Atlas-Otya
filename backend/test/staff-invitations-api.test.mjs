@@ -448,3 +448,70 @@ test("Revoked memberships cannot be reactivated", async () => {
   assert.equal((await result.json()).error, "staff_membership_revoked_terminal");
   assert.equal(env.DB.batches.length, 0);
 });
+
+test("Management registers a hired employee without sending email or disclosing a token", async () => {
+  const { env, calls } = makeEnv();
+  delete env.OPOINT_INVITE_SERVICE_TOKEN;
+  const path = "/v1/staff/registrations";
+  const result = await handleStaffInvitationManagement(apiRequest(path, {
+    email: "New@example.invalid", displayName: "New Worker", roleKey: "CASHIER",
+  }), env, { userId: "owner" }, OWNER, requestUrl(path), "register");
+  assert.equal(result.status, 201);
+  const { data } = await result.json();
+  assert.match(data.id, /^registration-v1-/);
+  assert.equal(data.deliveryStatus, "NOT_REQUIRED");
+  assert.equal(data.email, "new@example.invalid");
+  assert.equal(calls.length, 0);
+  assert.equal(env.DB.batches.length, 1);
+  const record = env.DB.batches[0].find(row => row.sql.includes("INSERT INTO staff_invitations"));
+  assert.match(record.values[7], /^[a-f0-9]{64}$/);
+  assert.ok(!JSON.stringify(data).includes(record.values[7]));
+});
+
+const directRegistration = {
+  id: "registration-v1-example", company_id: "company-1", email_normalized: "worker@example.invalid",
+  display_name: "Worker", branch_id: null, role_key: "CASHIER", status: "PENDING",
+  expires_at: "2099-01-01T00:00:00.000Z", company_status: "ACTIVE", branch_status: null,
+};
+const verifiedWorker = { userId: "worker-identity", email: "worker@example.invalid", emailVerified: true };
+test("Direct employee claim uses only verified account email and creates pending membership", async () => {
+  const { env, calls } = makeEnv({ invitation: directRegistration });
+  const path = "/v1/staff/registrations/claim";
+  const result = await handleStaffInvitationAcceptance(apiRequest(path, {}), env, verifiedWorker, requestUrl(path), "claim");
+  assert.equal(result.status, 201);
+  assert.equal((await result.json()).data.status, "PENDING");
+  assert.deepEqual(env.DB.calls[0].values, [verifiedWorker.email]);
+  assert.match(env.DB.calls[0].sql, /registration-v1-/);
+  assert.equal(calls.length, 0);
+  const insert = env.DB.batches[0].find(row => row.sql.includes("INSERT INTO staff_memberships"));
+  assert.equal(insert.values[3], verifiedWorker.userId);
+  assert.match(insert.sql, /WHERE EXISTS/);
+  assert.ok(!env.DB.batches[0].some(row => row.sql.includes("INSERT INTO outbox_events")));
+});
+
+test("Unverified, impersonating or unmatched claims cannot create staff access", async () => {
+  const path = "/v1/staff/registrations/claim";
+  for (const [body, identity, invitation, status] of [
+    [{}, { ...verifiedWorker, emailVerified: false }, directRegistration, 403],
+    [{ email: "worker@example.invalid" }, verifiedWorker, directRegistration, 400],
+    [{}, verifiedWorker, null, 404],
+    [{}, verifiedWorker, { ...directRegistration, id: "legacy-invitation" }, 404],
+    [{}, { ...verifiedWorker, email: "other@example.invalid" }, directRegistration, 403],
+  ]) {
+    const { env } = makeEnv({ invitation });
+    const result = await handleStaffInvitationAcceptance(apiRequest(path, body), env, identity, requestUrl(path), "deny");
+    assert.equal(result.status, status);
+    assert.equal(env.DB.batches.length, 0);
+  }
+});
+
+test("Direct registration retains the existing privileged role checks", async () => {
+  const path = "/v1/staff/registrations";
+  const body = { email: "new@example.invalid", displayName: "New Worker", roleKey: "ADMIN" };
+  for (const member of [AGENT, ADMIN]) {
+    const { env } = makeEnv();
+    const result = await handleStaffInvitationManagement(apiRequest(path, body), env, { userId: "other" }, member, requestUrl(path), "deny");
+    assert.equal(result.status, 403);
+    assert.equal(env.DB.batches.length, 0);
+  }
+});
