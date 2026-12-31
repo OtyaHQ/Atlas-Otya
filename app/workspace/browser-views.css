@@ -32,3 +32,20 @@
 .opoint-browser-views .atlas-workspace-form button[type="submit"] {background:var(--workspace-action);color:#fff;border-color:transparent;font-weight:700}
 .opoint-browser-views .stat-label {font-weight:650}
 @media(max-width:560px){.opoint-browser-views .atlas-workspace-form .field{flex-basis:100%}.opoint-browser-views .panel-head{flex-wrap:wrap}}
+
+/* Shared people panel uses the same workspace controls and theme. */
+.atlas-people-tabs {display:flex;gap:8px;flex-wrap:wrap;margin:16px 0 20px}
+.atlas-people-tabs button {min-height:44px;padding:8px 16px;border:1px solid var(--workspace-control-border);border-radius:9px;background:var(--workspace-panel);color:var(--workspace-text);font-weight:650}
+.atlas-people-tabs button[aria-pressed=true] {background:var(--workspace-action);color:white;border-color:transparent}
+.atlas-people .form-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:14px;align-items:end}
+.atlas-people .form-grid .field {min-width:0}
+.atlas-people .input {width:100%;min-width:0}
+.atlas-people .field label {font-size:13px;font-weight:650;color:var(--workspace-ink)}
+.atlas-people .full-width {grid-column:1/-1}
+.atlas-people .action-row {display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.atlas-people .button.primary {background:var(--workspace-action);color:white;border-color:transparent}
+.atlas-people .button.danger {color:var(--workspace-danger)}
+.atlas-people .hr-change-reason {padding:16px;border:1px solid var(--workspace-border);border-radius:12px;background:var(--workspace-soft)}
+.atlas-people .message {padding:12px;border:1px solid var(--workspace-border);border-radius:10px}
+.atlas-people .message.success {color:var(--workspace-green)}
+.atlas-people .table-wrap {max-width:100%;min-width:0}
