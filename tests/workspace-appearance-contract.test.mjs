@@ -97,3 +97,16 @@ test("invitation submission is single-flight, bounded and does not display trans
   assert.match(source, /aria-busy=\{busy\}/);
   assert.doesNotMatch(source, /reason\.message|result\.message/);
 });
+
+
+test("native Atlas sign-in uses a staff context and one responsive form without changing OTP endpoints", () => {
+  const source=read("app/workspace/otp-sign-in.tsx"), css=read("app/workspace/workspace-appearance.css");
+  assert.match(source,/className="atlas-auth-layout"/);
+  assert.match(source,/Use the email your manager registered/);
+  assert.match(source,/step === "email" \? "Sign in to Atlas" : "Check your email"/);
+  assert.match(source,/STAGING — TEST DATA ONLY/);
+  assert.match(source,/\/api\/otyapoint\/auth\/otp\/request/);
+  assert.match(source,/\/api\/otyapoint\/auth\/otp\/verify/);
+  assert.match(css,/\.atlas-auth-layout\s*\{[^}]*grid-template-columns:minmax\(0,\.9fr\) minmax\(0,1fr\)/);
+  assert.match(css,/@media\(max-width:720px\)[\s\S]*grid-template-columns:1fr/);
+});

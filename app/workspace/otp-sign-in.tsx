@@ -118,19 +118,23 @@ export default function OtyaOtpSignIn() {
 
   if (sandbox) return <main className="opoint-workspace-theme" data-appearance={appearance} style={page}><section className="opoint-auth-card" style={card}><div style={brandRow}><img src="/otya-master-icon.png" alt="" width={42} height={42}/><div><div style={brand}>Atlas</div><div style={subtitle}>SANDBOX — TEST DATA ONLY</div></div></div><h1 style={heading}>{sandboxError ? "Sandbox access unavailable" : "Checking your secure access"}</h1><p style={muted}>{sandboxError ? "Your Cloudflare Access session could not be connected to the isolated Atlas workspace. Try again or sign out of Access." : "Connecting your approved owner session to the test company."}</p>{sandboxError && <><button type="button" onClick={()=>window.location.reload()} style={primaryButton}>Try again</button><p><a href="/cdn-cgi/access/logout">Sign out of Access</a></p></>}</section></main>;
   return (
-    <main className="opoint-workspace-theme" data-appearance={appearance} style={page}>
-      <section className="opoint-auth-card" style={card}>
-        <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: 18 }}><WorkspaceAppearanceControl/></div>
-        <div style={brandRow}>
-          <img src="/otya-master-icon.png" alt="" width={42} height={42} className="opoint-workspace-brand-mark"/>
-          <div>
-            <div style={brand}>Atlas</div>
-            <div style={subtitle}>{staging ? "STAGING — TEST DATA ONLY" : "BUSINESS WORKSPACE"}</div>
+    <main className="opoint-workspace-theme atlas-auth-page" data-appearance={appearance} style={page}>
+      <div className="atlas-auth-layout">
+        <aside className="atlas-auth-context" aria-label="About staff access">
+          <div className="atlas-auth-identity">
+            <img src="/otya-master-icon.png" alt="" width={56} height={56}/>
+            <div><strong>Atlas</strong><span>{staging ? "STAGING — TEST DATA ONLY" : "Otya staff workspace"}</span></div>
           </div>
-        </div>
-        <p style={eyebrow}>SECURE STAFF ACCESS</p>
-        <h1 style={heading}>Sign in to your workspace</h1>
-        <p style={muted}>Use your verified Otya Account email. We will send a one-time sign-in code. If two-step verification is enabled, we will ask for your authenticator or recovery code next.</p>
+          <div className="atlas-auth-context-copy">
+            <h2>Private staff access</h2>
+            <p>Use the email your manager registered for staff access. Contact your manager if you cannot access Atlas.</p>
+            {staging && <p className="atlas-auth-test-note">Use test records only. This is not the live business environment.</p>}
+          </div>
+        </aside>
+        <section className="opoint-auth-card atlas-auth-form-panel" aria-labelledby="atlas-auth-heading">
+          <div className="atlas-auth-preferences"><WorkspaceAppearanceControl/></div>
+          <h1 id="atlas-auth-heading" style={heading}>{step === "email" ? "Sign in to Atlas" : "Check your email"}</h1>
+          <p style={muted}>{step === "email" ? "Enter your verified Otya Account email to receive a one-time sign-in code." : "Enter the code from your inbox. If prompted, also provide your authenticator or recovery code."}</p>
 
         {error && <p role="alert" style={errorBox}>{error}</p>}
         {notice && <p role="status" style={noticeBox}>{notice}</p>}
@@ -214,8 +218,9 @@ export default function OtyaOtpSignIn() {
             </button>
           </form>
         )}
-        <div style={footnote}>Email codes expire after 10 minutes. If asked, provide an authenticator or recovery code with your current email code. Never share either code with anyone.</div>
-      </section>
+        <div style={footnote}>Email codes expire after 10 minutes. Never share your sign-in or recovery codes.</div>
+        </section>
+      </div>
     </main>
   );
 }
@@ -225,7 +230,6 @@ const card: CSSProperties = { width: "100%", maxWidth: 440, border: "1px solid v
 const brandRow: CSSProperties = { display: "flex", alignItems: "center", gap: 12, marginBottom: 34 };
 const brand: CSSProperties = { fontSize: 18, fontWeight: 900, letterSpacing: -0.5 };
 const subtitle: CSSProperties = { fontSize: 12, letterSpacing: 0.5, color: "var(--workspace-muted)", marginTop: 3 };
-const eyebrow: CSSProperties = { fontSize: 12, letterSpacing: 0.7, color: "var(--workspace-accent)", fontWeight: 800, marginBottom: 10 };
 const heading: CSSProperties = { fontSize: 27, lineHeight: 1.2, letterSpacing: -0.8, marginBottom: 10 };
 const muted: CSSProperties = { color: "var(--workspace-muted)", lineHeight: 1.65, fontSize: 15, marginBottom: 24 };
 const form: CSSProperties = { display: "grid", gap: 12 };
