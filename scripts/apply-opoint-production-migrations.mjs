@@ -42,14 +42,18 @@ export function verifyMigrationSourceChecksum(version) {
     "0013_company_governance_compliance",
     "0014_journal_branch_scope",
     "0015_reconciliation_null_provider_scope",
+    "0016_customer_receipt_owners",
+    "0017_operations_control_events",
   ].includes(version)) {
-    fail("Only reviewed forward migration sources 0012 through 0015 can be checksum-verified here");
+    fail("Only reviewed forward migration sources 0012 through 0017 can be checksum-verified here");
   }
   const path = {
     "0012_branch_operations_metadata": "backend/schema/migrations/0012_branch_operations_metadata.sql",
     "0013_company_governance_compliance": "backend/schema/migrations/0013_company_governance_compliance.sql",
     "0014_journal_branch_scope": "backend/schema/migrations/0014_journal_branch_scope.sql",
     "0015_reconciliation_null_provider_scope": "backend/schema/migrations/0015_reconciliation_null_provider_scope.sql",
+    "0016_customer_receipt_owners": "backend/schema/migrations/0016_customer_receipt_owners.sql",
+    "0017_operations_control_events": "backend/schema/migrations/0017_operations_control_events.sql",
   }[version];
   const sql = readFileSync(path, "utf8");
   const marker = version === "0012_branch_operations_metadata"
@@ -98,8 +102,10 @@ function executeMigration(version) {
     "0013_company_governance_compliance": "backend/schema/migrations/0013_company_governance_compliance.sql",
     "0014_journal_branch_scope": "backend/schema/migrations/0014_journal_branch_scope.sql",
     "0015_reconciliation_null_provider_scope": "backend/schema/migrations/0015_reconciliation_null_provider_scope.sql",
+    "0016_customer_receipt_owners": "backend/schema/migrations/0016_customer_receipt_owners.sql",
+    "0017_operations_control_events": "backend/schema/migrations/0017_operations_control_events.sql",
   }[version] || null;
-  if (!file) fail("Only the reviewed Opoint production migrations 0012 through 0015 may be run here");
+  if (!file) fail("Only the reviewed Opoint production migrations 0012 through 0017 may be run here");
   const result = spawnSync("npx", [
     "--yes", "wrangler@4.173.1", "d1", "execute", DATABASE_NAME,
     "--remote", "--yes", "--file", file, "--config", CONFIG,
@@ -191,12 +197,111 @@ async function verifyReconciliationNullProviderMigration() {
   }
 }
 
+// These names are derived from the exact existing staging migration sources.
+// Before any application, refuse partial schema or duplicate transfer keys.
+const FORWARD_OBJECTS = Object.freeze({
+  "0016_customer_receipt_owners": [
+    [
+      "table",
+      "customer_receipt_owners"
+    ],
+    [
+      "index",
+      "idx_customer_receipt_owner_subject"
+    ],
+    [
+      "trigger",
+      "customer_receipt_owner_insert_guard"
+    ],
+    [
+      "trigger",
+      "customer_receipt_owners_immutable"
+    ],
+    [
+      "trigger",
+      "customer_receipt_owners_retained"
+    ]
+  ],
+  "0017_operations_control_events": [
+    [
+      "table",
+      "cash_session_control_events"
+    ],
+    [
+      "trigger",
+      "cash_session_control_insert_guard"
+    ],
+    [
+      "trigger",
+      "cash_session_control_apply"
+    ],
+    [
+      "trigger",
+      "cash_session_control_no_update"
+    ],
+    [
+      "trigger",
+      "cash_session_control_no_delete"
+    ],
+    [
+      "table",
+      "expense_review_events"
+    ],
+    [
+      "trigger",
+      "expense_review_insert_guard"
+    ],
+    [
+      "trigger",
+      "expense_review_apply"
+    ],
+    [
+      "trigger",
+      "expense_review_no_update"
+    ],
+    [
+      "trigger",
+      "expense_review_no_delete"
+    ],
+    [
+      "trigger",
+      "expense_reviewed_record_no_update"
+    ],
+    [
+      "trigger",
+      "expense_record_authority_guard"
+    ],
+    [
+      "index",
+      "stock_transfer_one_movement_per_side"
+    ],
+    [
+      "trigger",
+      "stock_transfer_movement_guard"
+    ]
+  ]
+});
+async function countMigrationObjects(version) {
+  const names = FORWARD_OBJECTS[version];
+  const predicate = names.map(([type,name]) => "(type='"+type+"' AND name='"+name+"')").join(" OR ");
+  const rows = await query("SELECT COUNT(*) AS total FROM sqlite_master WHERE " + predicate);
+  if (!Number.isInteger(Number(rows[0]?.total))) fail("Unable to inspect migration schema objects");
+  return Number(rows[0].total);
+}
+async function verifyForwardObjects(version) {
+  if (await countMigrationObjects(version) !== FORWARD_OBJECTS[version].length) {
+    fail("Migration "+version+" ledger exists but required schema objects are missing");
+  }
+}
+
 async function main() {
   if (!ACCOUNT_ID || !API_TOKEN) fail("Production Cloudflare credentials are required");
   verifyMigrationSourceChecksum("0012_branch_operations_metadata");
   verifyMigrationSourceChecksum("0013_company_governance_compliance");
   verifyMigrationSourceChecksum("0014_journal_branch_scope");
   verifyMigrationSourceChecksum("0015_reconciliation_null_provider_scope");
+  verifyMigrationSourceChecksum("0016_customer_receipt_owners");
+  verifyMigrationSourceChecksum("0017_operations_control_events");
   const config = readFileSync(CONFIG, "utf8");
   if (!config.includes('database_id = "' + DATABASE_ID + '"') ||
       !config.includes('migrations_dir = "backend/schema/migrations"')) {
@@ -292,12 +397,32 @@ async function main() {
     if (count !== 15) fail("Migration 0015 did not append the expected ledger record");
   }
 
-  if (count !== 15) fail("Production migration sequence is incomplete");
+  if (count === 15) {
+    const version = "0016_customer_receipt_owners";
+    if (await countMigrationObjects(version) !== 0) fail("Partial customer receipt ownership schema without migration ledger");
+    executeMigration(version);
+    rows = await query("SELECT version,checksum_sha256 FROM opoint_schema_migrations ORDER BY version");
+    count = validateMigrationLedger(rows);
+    if (count !== 16) fail("Migration 0016 did not append the expected ledger record");
+  }
+  await verifyForwardObjects("0016_customer_receipt_owners");
+  if (count === 16) {
+    const version = "0017_operations_control_events";
+    if (await countMigrationObjects(version) !== 0) fail("Partial operations controls schema without migration ledger");
+    const duplicates = await query("SELECT COUNT(*) AS groups FROM (SELECT company_id,reference_id,movement_type FROM stock_movements WHERE reference_type='STOCK_TRANSFER' AND reference_id IS NOT NULL GROUP BY company_id,reference_id,movement_type HAVING COUNT(*) > 1)");
+    if (!duplicates[0] || Number(duplicates[0].groups) !== 0) fail("Duplicate stock transfer movements require manual reconciliation");
+    executeMigration(version);
+    rows = await query("SELECT version,checksum_sha256 FROM opoint_schema_migrations ORDER BY version");
+    count = validateMigrationLedger(rows);
+    if (count !== 17) fail("Migration 0017 did not append the expected ledger record");
+  }
+  await verifyForwardObjects("0017_operations_control_events");
+  if (count !== EXPECTED_MIGRATIONS.length) fail("Production migration sequence is incomplete");
   await verifyBranchMigration();
   await verifyGovernanceMigration();
   await verifyJournalBranchMigration();
   await verifyReconciliationNullProviderMigration();
-  console.log("Production Opoint D1 now has the reviewed 0012–0015 schemas and guards. No application records were seeded.");
+  console.log("Production Opoint D1 now has the reviewed 0012–0017 schemas and guards. No application records were seeded.");
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

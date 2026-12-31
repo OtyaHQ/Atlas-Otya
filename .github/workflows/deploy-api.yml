@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       confirm_deploy:
-        description: Select DEPLOY only after reviewing the backup, 0012–0015 migrations, and private production Worker release.
+        description: Select DEPLOY only after reviewing the backup, 0012–0017 migrations, and private production Worker release.
         required: true
         type: choice
         default: NO
@@ -195,7 +195,7 @@ jobs:
 
           echo "Verified private R2 backup: $OBJECT_PATH ($ACTUAL_BYTES bytes; SHA-256 $ACTUAL_SHA256)."
 
-      - name: Apply only checksum-verified Opoint production migrations 0012 through 0015
+      - name: Apply only checksum-verified Opoint production migrations 0012 through 0017
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}

@@ -5,7 +5,7 @@
   "scripts": {
     "check": "node --check src/quickteller-checkout.mjs && node --check src/quickteller-webhook.mjs && node --check src/http-input.mjs && node --check src/index.mjs && node --check src/staff-invitations.mjs && node --check src/ledger.mjs && node --check src/sales.mjs && node --check src/work-assignments.mjs && node --check src/provider-message-parser.mjs && node --check src/provider-operators.mjs && node --check src/retail-operations.mjs && node --check src/governance.mjs && node --check src/hr.mjs && node --check src/finance.mjs",
     "test": "node --test",
-    "verify:schema": "python3 test/verify_schema.py && python3 test/verify_enterprise_migration.py && python3 test/verify_retail_migration.py && python3 test/verify_single_company_guard.py && python3 test/verify_branch_migration.py && python3 test/verify_governance_migration.py && python3 test/verify_journal_branch_scope.py && python3 test/verify_reconciliation_null_provider.py"
+    "verify:schema": "python3 test/verify_schema.py && python3 test/verify_enterprise_migration.py && python3 test/verify_retail_migration.py && python3 test/verify_single_company_guard.py && python3 test/verify_branch_migration.py && python3 test/verify_governance_migration.py && python3 test/verify_journal_branch_scope.py && python3 test/verify_reconciliation_null_provider.py && python3 test/verify_v1_reconciliation.py"
   },
   "engines": {
     "node": ">=22"
