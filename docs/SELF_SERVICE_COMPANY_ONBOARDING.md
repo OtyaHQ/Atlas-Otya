@@ -8,7 +8,7 @@ The production database is protected by a database-level unique index named `com
 
 ## First-time owner provisioning
 
-Otya is an existing, private single-company installation. Neither browser workspace offers company creation. Both browser creation endpoints return 410; employees sign in with OID and accept an administrator-issued invitation if they do not already have an active membership. The backend bootstrap capability is retained solely for explicitly authorized recovery or isolated installation rehearsal, never routine onboarding. The existing company, memberships and governance records are preserved.
+Otya is an existing, private single-company installation. Neither browser workspace offers company creation. Both browser creation endpoints return 410; employees sign in with OID and link a management-created staff registration if they do not already have an active membership. The backend bootstrap capability is retained solely for explicitly authorized recovery or isolated installation rehearsal, never routine onboarding. The existing company, memberships and governance records are preserved.
 
 Before first-owner provisioning is enabled, an operator must verify the founder's exact OID `user_id` from a trusted OID account record and provision that value as the Cloudflare Secrets Store binding `OTYAPOINT_BOOTSTRAP_OWNER_ID` on the canonical `opoint` Worker. Never accept an email, role, user ID or owner flag from the browser as proof of authority. The backend compares the OID-verified `user_id` with this server-side allowlist and fails closed when the binding is absent or does not match. The secret value is not committed to GitHub, embedded in the dashboard or passed to the browser. Do not infer this identity from a GitHub account.
 
@@ -18,7 +18,7 @@ Keep `OTYAPOINT_BOOTSTRAP_OWNER_ID` bound after the first successful bootstrap s
 
 ## Staff onboarding
 
-Only real Otya employees, approved contractors or other authorised internal workers may be invited. An invitation is email-bound, short-lived and one-use. The invitee must sign in using Otya ID with the same verified email address. Acceptance creates a pending membership; an Owner/Admin must explicitly activate the membership.
+Only actual hired workers or approved contractors may be registered. Management enters their full name, personal verified email, role and branch. The employee signs in with OID and links the registration; no invitation email or code is required. Linking creates a pending membership; an Owner/Admin must independently verify employment and activate access. Registrations expire after 48 hours. Older emailed invitations remain redeemable until expiry or revocation.
 
 Keep these distinct:
 - Otya ID identity and company membership role;
@@ -56,8 +56,12 @@ Collect only information needed for a defined employment or operational purpose.
 
 ## V1 staff lifecycle and onboarding presentation
 
-- Management creates a single email-bound invitation. The invitation list distinguishes delivery failure, unconfirmed delivery, expired codes, and acceptance. Provider acceptance is not inbox delivery.
-- An accepted invitation creates a pending membership. The staff directory is the review queue. Before approval, the manager verifies the person's identity and employment through the approved process and records a meaningful reason; no raw national ID or documents should be entered in this form.
+- Management registers a hired worker once. The register shows account linking, expiry and review status; older email-based records retain delivery history.
+- Linking a staff registration creates a pending membership. The staff directory is the review queue. Before approval, the manager verifies the person's identity and employment through the approved process and records a meaningful reason; no raw national ID or documents should be entered in this form.
 - Activation is not permission to execute provider transactions. Duty assignments remain separate, branch-scoped and auditable. Suspension or revocation follows the existing backend cascade rules.
-- If an invitation POST fails after database persistence, refresh the actual records before retrying. Revoke a failed or expired pending record before issuing a replacement. Never reuse a token or automatically replay an uncertain write.
+- If a registration POST fails after database persistence, refresh the actual records before retrying. Revoke a failed or expired pending record before issuing a replacement. Never reuse a token or automatically replay an uncertain write.
 - The same workspace and theme must be built for staging and production; keep all data and secrets isolated. Do not expose Atlas in public navigation or run the historical Supabase staff flow as a second production onboarding system.
+
+### Compatibility and deployment
+
+Direct registrations reuse the existing invitation lifecycle table, audit events, email uniqueness constraint and staff membership. The server-generated `registration-v1-` ID prefix distinguishes the direct path; the random digest is not delivered to anyone. Existing invitation URLs are retained for legacy redemption only in the normal UI. Deploy the backend before the dashboard; verify both on staging before promoting the same commit to production. Employee profiles, departments and work assignments remain in the existing HR backend; no second employee database is needed.

@@ -8,7 +8,7 @@ const entries: WorkspaceDestination[] = [
   {id:"finance", label:"Finance", group:"Business operations", description:"Review money, expenses and reconciliation"},
   {id:"staff", label:"Staff", group:"Team & access", description:"Review staff memberships and access"},
   {id:"duties", label:"Work assignments", group:"Team & access", description:"Manage Retail and Mobile Money duties"},
-  {id:"invitations", label:"Onboarding", group:"Team & access", description:"Invite staff and track onboarding progress"},
+  {id:"invitations", label:"Onboarding", group:"Team & access", description:"Register staff and track onboarding progress"},
   {id:"activation", label:"Business readiness", group:"Administration", description:"Review existing company readiness"},
 ];
 export function workspaceDestinations(access:Access): WorkspaceDestination[] {
