@@ -19,6 +19,7 @@ import { atlasCapabilities } from "./capabilities.mjs";
 import { handleExternalAgencyRecord } from "./external-agency-record.mjs";
 import { handleRetailWriteRoutes } from "./retail-operations.mjs";
 import { PURCHASE_LOOKUP_SQL, normalizePurchaseReference, projectPurchaseLookup } from "./purchase-lookup.mjs";
+import { handleGuestReceiptInternal } from "./guest-receipt-links.mjs";
 import { projectRetailSaleHistory } from "./retail-collection.mjs";
 import { handleGovernanceRoutes } from "./governance.mjs";
 import { handleHrRoutes } from "./hr.mjs";
@@ -675,6 +676,9 @@ async function handle(request, env) {
   const url = new URL(request.url);
   const requestId = request.headers.get("cf-ray") || crypto.randomUUID();
 
+  // Only the private OEnd service may invoke the gated one-receipt capability.
+  if (url.pathname === "/internal/customer/guest-receipt") return handleGuestReceiptInternal(request, env);
+
   if (request.method === "GET" && url.pathname === "/health") {
     try {
       const [objects, migrations] = await Promise.all([
@@ -1143,3 +1147,4 @@ const worker = {
 export { REQUIRED_TABLES, REQUIRED_GUARDS, REQUIRED_INDEXES };
 
 export default worker;
+
