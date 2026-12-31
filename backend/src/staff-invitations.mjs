@@ -135,7 +135,7 @@ async function notifyOpointAccountEvent(requestEnv, event) {
   }
 }
 
-function accountEventOutboxInsert(env, companyId, membershipId, event) {
+export function accountEventOutboxInsert(env, companyId, membershipId, event) {
   return env.DB.prepare(
     "INSERT INTO outbox_events (id,company_id,aggregate_type,aggregate_id,event_type,event_version,payload_json,status,attempts,available_at) VALUES (?1,?2,'STAFF_MEMBERSHIP',?3,'STAFF_ACCOUNT_EMAIL',1,?4,'PENDING',0,CURRENT_TIMESTAMP)"
   ).bind(crypto.randomUUID(), companyId, membershipId, JSON.stringify(event));
@@ -582,6 +582,10 @@ export async function handleStaffMembershipStatusManagement(request, env, identi
   }
   if (current.role_key === "ADMIN" && membership.role_key !== "OWNER") {
     return response({ error: "owner_required_to_manage_admin", requestId }, 403, requestId);
+  }
+  if (status === "ACTIVE") {
+    const employment = await env.DB.prepare("SELECT employment_status FROM employee_profiles WHERE company_id=?1 AND staff_membership_id=?2 LIMIT 1").bind(membership.company_id, targetId).first();
+    if (employment && ["SUSPENDED","TERMINATED"].includes(employment.employment_status)) return response({ error: "employment_review_required_before_access", requestId }, 409, requestId);
   }
   if (current.status === status) {
     return response({ data: { id: current.id, status }, requestId }, 200, requestId);

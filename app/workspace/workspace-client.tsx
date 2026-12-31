@@ -7,6 +7,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, 
 import ProductCatalog from "./product-catalog";
 import PurchaseLookup from "./purchase-lookup";
 import FinanceControlPanel from "../../dashboard/app/workforce/finance-control-panel";
+import PeopleOperationsPanel from "../../dashboard/app/workforce/people-operations-panel";
 import "./browser-views.css";
 import { LayoutDashboard, Package, ReceiptText, Wallet, Users, BriefcaseBusiness, Mail, ShieldCheck, Menu, ChevronRight, RefreshCw } from "lucide-react";
 import { workspaceDestinations, resolveWorkspaceSection, workspaceSectionHash, requireWorkspaceList, type WorkspaceSection } from "./workspace-navigation";
@@ -102,6 +103,8 @@ export default function OtyaWorkspace() {
   const [inviteRole, setInviteRole] = useState("CASHIER");
   const [inviteBranch, setInviteBranch] = useState("");
   const [reasons, setReasons] = useState<Record<string, string>>({});
+  const [staffView,setStaffView]=useState<"access"|"employment">("access");
+  const [hrReason,setHrReason]=useState("");
   const [assignmentStaff, setAssignmentStaff] = useState("");
   const [assignmentBranch, setAssignmentBranch] = useState("");
   const [assignmentArea, setAssignmentArea] = useState("RETAIL");
@@ -620,6 +623,8 @@ export default function OtyaWorkspace() {
 
             {activeSection === "staff" && canManageStaff && <section id="workspace-staff" tabIndex={-1} style={panel}>
               <div style={sectionHeader}><div><p style={eyebrow}>WORKFORCE</p><h2>Staff directory</h2><p style={muted}>Review linked staff registrations, verify employment and identity through the approved process, then activate access. Assign Retail and Mobile Money duties separately.</p></div><span style={counter}>{companyDataReady ? staff.length : "—"} staff</span></div>
+              <div className="atlas-people-tabs" role="group" aria-label="Staff records"><button type="button" aria-pressed={staffView==="access"} onClick={()=>setStaffView("access")}>Account access</button><button type="button" aria-pressed={staffView==="employment"} onClick={()=>setStaffView("employment")}>Employment records</button></div>
+              {staffView==="employment" ? <div className="opoint-browser-views atlas-people"><PeopleOperationsPanel key={companyId} companyId={companyId} reason={hrReason} onReasonChange={setHrReason} endpoint="/api/otyapoint/workforce/people" onChanged={()=>loadCompany(companyId,role,membership?.company_status)}/></div> : <>
               <p style={muted}>Pending review: {companyDataReady ? onboarding.review : "—"} · Active: {companyDataReady ? onboarding.active : "—"}. Record a meaningful review reason; do not enter national ID numbers or private documents here.</p>
               {!companyDataReady ? <p role="status" style={muted}>Staff records are loading or unavailable. Return to Overview to refresh.</p> : staff.length === 0 ? <p style={muted}>No staff memberships were returned for this company scope.</p> : (
                 <div style={tableWrap} tabIndex={0} role="region" aria-label="Scrollable business records"><table style={table}><thead><tr><th scope="col">STAFF</th><th scope="col">ROLE</th><th scope="col">BRANCH</th><th scope="col">MEMBERSHIP</th><th scope="col">ACCESS CONTROL</th></tr></thead><tbody>
@@ -636,7 +641,7 @@ export default function OtyaWorkspace() {
                     ) : <span style={smallMuted}>{person.role_key === "OWNER" ? "Owner-protected" : person.membership_id === membership?.membership_id ? "Self-access protected" : "Admin-protected / terminal"}</span>}</td>
                   </tr>)}
                 </tbody></table></div>
-              )}
+              )}</>}
             </section>}
 
             {activeSection === "duties" && canManageStaff && <section id="workspace-duties" tabIndex={-1} style={panel}>
