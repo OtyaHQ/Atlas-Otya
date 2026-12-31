@@ -2,7 +2,7 @@ import {
   appendSessionCookies,
   getOtyaWorkerBindings,
   hasSameOrigin,
-  isAtlasSandboxHost,
+  usesSandboxAccess,
   jsonResponse,
   readJsonBody,
 } from "@/lib/server/otya-runtime";
@@ -10,7 +10,6 @@ import {
 export const dynamic = "force-dynamic";
 
 export async function POST(request: Request): Promise<Response> {
-  if (isAtlasSandboxHost(request)) return jsonResponse({ error: "sandbox_access_required" }, 409);
   if (!hasSameOrigin(request)) {
     return jsonResponse({ error: "same_origin_required" }, 403);
   }
@@ -45,7 +44,8 @@ export async function POST(request: Request): Promise<Response> {
     return jsonResponse({ error: "invalid_or_expired_sign_in_code" }, 401);
   }
 
-  const bindings = await getOtyaWorkerBindings();
+  const bindings = await getOtyaWorkerBindings(request);
+  if (usesSandboxAccess(request,bindings)) return jsonResponse({ error: "sandbox_access_required" }, 409);
   if (!bindings?.OTYA_ID) {
     return jsonResponse({ error: "identity_service_unavailable" }, 503);
   }

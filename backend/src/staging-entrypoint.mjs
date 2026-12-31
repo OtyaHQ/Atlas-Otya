@@ -23,7 +23,8 @@ export default {
   async fetch(request, env) {
     const sandbox = env.STAGING_OPERATIONS_REHEARSAL_ENABLED === "true";
     const accessLogin = env.ATLAS_SANDBOX_ACCESS_ENABLED === "true";
-    if (env.ENVIRONMENT !== "staging" || (accessLogin && !sandbox) ||
+    const oidLogin = env.ATLAS_SANDBOX_OID_ENABLED === "true";
+    if (env.ENVIRONMENT !== "staging" || (accessLogin && !sandbox) || (oidLogin && (!sandbox || accessLogin || typeof env.OID_STAGING_DASHBOARD_TOKEN !== "string" || env.OID_STAGING_DASHBOARD_TOKEN.length < 32 || env.OID_STAGING_DASHBOARD_TOKEN.length > 128 || env.OID_STAGING_DASHBOARD_TOKEN === env.OID_STAGING_ACCESS_TOKEN)) ||
         ["PAYMENT_EXECUTION_ENABLED", "PROVIDER_EXECUTION_ENABLED", "AI_ENABLED",
          "PHONE_VERIFICATION_ENABLED", "ACCOUNT_EVENT_EMAIL_ENABLED"]
           .some(name => env[name] !== "false") ||
@@ -69,13 +70,18 @@ export default {
             return Response.json({ok:true,user_id:"synthetic-owner",email:"owner@local.invalid",email_verified:true});
           }
           const headers = new Headers(upstream.headers);
-          headers.set("x-oid-staging-token", env.OID_STAGING_ACCESS_TOKEN);
+          if (oidLogin) headers.set("x-oid-staging-dashboard-token",env.OID_STAGING_DASHBOARD_TOKEN);
+          else headers.set("x-oid-staging-token", env.OID_STAGING_ACCESS_TOKEN);
           const response=await oid.fetch(new Request(upstream, { headers }));
           if (!sandbox || !response.ok) return response;
           // Test accounts cannot resolve to production OID identities. The
           // real owner still needs an approved staging session broker.
           try {
             const claims=await response.json();
+            if (oidLogin) {
+              if (claims?.ok!==true || claims.user_id!=="synthetic-owner" || claims.email_verified!==true) return reject("sandbox_identity_required",403);
+              return Response.json({ok:true,user_id:"synthetic-owner",email:"owner@local.invalid",email_verified:true});
+            }
             if(claims?.ok!==true || !syntheticId.test(claims.user_id||"") || !syntheticEmail.test(claims.email||"") || claims.email_verified!==true) return reject("sandbox_identity_required",403);
             return Response.json({ok:true,user_id:claims.user_id,email:claims.email,email_verified:true});
           } catch {return reject("sandbox_identity_required",403);}

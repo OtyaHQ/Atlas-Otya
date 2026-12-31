@@ -409,3 +409,33 @@ test("catalog creation reports duplicate SKU and ambiguous failure without upstr
     assert.deepEqual(await response.json(),{error});
   }
 });
+
+test("staging OID opt-in forwards only the server-held gate and requires the isolated active owner", async () => {
+  const b=globalThis.__opointTestBindings;
+  const original=b.OTYA_ID.fetch;
+  const captured=[];
+  b.ATLAS_STAGING_OID_ENABLED="true";
+  b.OID_STAGING_DASHBOARD_TOKEN="z".repeat(64);
+  identity={status:200,body:{ok:true,user_id:"synthetic-owner",email:"owner@example.test",email_verified:true}};
+  company={data:{userId:"synthetic-owner",memberships:[{company_id:"synthetic-company",company_slug:"otya-sandbox",role_key:"OWNER",status:"ACTIVE"}]}};
+  b.OTYA_ID.fetch=async req=>{captured.push(req.headers.get("x-oid-staging-dashboard-token"));return original(req)};
+  const req=new Request("https://atlas-staging.otya.site/workspace",{headers:{cookie:ACCESS_COOKIE+"=synthetic","x-oid-staging-dashboard-token":"browser-supplied"}});
+  try {
+    const result=await getOtyaSession(req);
+    assert.equal(result.authenticated,true);
+    assert.equal(result.session.sandbox,true);
+    assert.equal(result.session.sandboxAccess,false);
+    assert.equal(result.session.identity.email,"owner@local.invalid");
+    assert.deepEqual(captured,["z".repeat(64)]);
+    company.data.memberships[0].status="SUSPENDED";
+    assert.equal((await getOtyaSession(req)).authenticated,false);
+    delete b.OID_STAGING_DASHBOARD_TOKEN;
+    assert.equal((await getOtyaSession(req)).status,503);
+  } finally {
+    b.OTYA_ID.fetch=original;
+    delete b.ATLAS_STAGING_OID_ENABLED;
+    delete b.OID_STAGING_DASHBOARD_TOKEN;
+    identity=verifiedIdentity();
+    company={data:{userId:"synthetic",memberships:[]}};
+  }
+});

@@ -12,6 +12,8 @@ type ServiceBinding = { fetch(request: Request): Promise<Response> };
 
 export type OtyaWorkerBindings = {
   OTYA_ID?: ServiceBinding;
+  ATLAS_STAGING_OID_ENABLED?: string;
+  OID_STAGING_DASHBOARD_TOKEN?: string;
   OPOINT_API?: ServiceBinding;
 };
 
@@ -28,6 +30,7 @@ export type OtyaSession = {
   memberships: JsonRecord[];
   ownerBootstrapAllowed?: boolean;
   sandbox?: boolean;
+  sandboxAccess?: boolean;
   accessToken: string;
   refreshToken: string;
   cookieHeaders: Headers;
@@ -113,7 +116,7 @@ export async function readJsonBody(
   return readJsonObject(request, maxBytes);
 }
 
-export async function getOtyaWorkerBindings(): Promise<OtyaWorkerBindings | null> {
+export async function getOtyaWorkerBindings(request?: Request): Promise<OtyaWorkerBindings | null> {
   try {
     // This module exists in the Cloudflare Workers runtime. webpackIgnore keeps
     // the legacy Node/Next build from attempting to bundle a Workers-only module;
@@ -124,7 +127,19 @@ export async function getOtyaWorkerBindings(): Promise<OtyaWorkerBindings | null
       "cloudflare:workers"
     );
     const env = runtime.env as OtyaWorkerBindings | undefined;
-    return env ?? null;
+    if (!env) return null;
+    if (request && isAtlasSandboxHost(request) && env.ATLAS_STAGING_OID_ENABLED === "true") {
+      const token = env.OID_STAGING_DASHBOARD_TOKEN;
+      const binding = env.OTYA_ID;
+      // Never forward a browser-supplied gate header or use production credentials.
+      if (!binding || typeof token !== "string" || token.length < 32 || token.length > 128) return {...env,OTYA_ID:undefined};
+      return {...env, OTYA_ID:{fetch(upstream) {
+        const headers = new Headers(upstream.headers);
+        headers.set("x-oid-staging-dashboard-token",token);
+        return binding.fetch(new Request(upstream,{headers}));
+      }}};
+    }
+    return env;
   } catch {
     return null;
   }
@@ -203,14 +218,18 @@ async function getSandboxSession(request: Request, binding: ServiceBinding, cook
        data.memberships[0]?.company_slug !== "otya-sandbox" || data.memberships[0]?.role_key !== "OWNER" ||
        data.memberships[0]?.status !== "ACTIVE") return {error:"sandbox_identity_invalid",status:503,cookieHeaders};
     return {authenticated:true,session:{identity:{userId:"synthetic-owner",email:"owner@local.invalid",emailVerified:true},
-      memberships:data.memberships as JsonRecord[],sandbox:true,ownerBootstrapAllowed:false,accessToken:assertion,refreshToken:"",cookieHeaders}};
+      memberships:data.memberships as JsonRecord[],sandbox:true,sandboxAccess:true,ownerBootstrapAllowed:false,accessToken:assertion,refreshToken:"",cookieHeaders}};
   } catch {return {error:"sandbox_unavailable",status:503,cookieHeaders};}
+}
+
+export function usesSandboxAccess(request: Request, bindings: OtyaWorkerBindings | null): boolean {
+  return isAtlasSandboxHost(request) && bindings?.ATLAS_STAGING_OID_ENABLED !== "true";
 }
 
 export async function getOtyaSession(request: Request): Promise<SessionLookup> {
   const cookieHeaders = new Headers();
-  const bindings = await getOtyaWorkerBindings();
-  if (isAtlasSandboxHost(request)) {
+  const bindings = await getOtyaWorkerBindings(request);
+  if (usesSandboxAccess(request,bindings)) {
     if (!bindings?.OPOINT_API?.fetch) return {error:"sandbox_unavailable",status:503,cookieHeaders};
     return getSandboxSession(request,bindings.OPOINT_API,cookieHeaders);
   }
@@ -305,15 +324,22 @@ export async function getOtyaSession(request: Request): Promise<SessionLookup> {
       return { error: "company_response_invalid", status: 503, cookieHeaders };
     }
     const memberships = responseData.memberships as JsonRecord[];
+    const sandbox = isAtlasSandboxHost(request);
+    if (sandbox && (userId !== "synthetic-owner" || memberships.length !== 1 || memberships[0].company_slug !== "otya-sandbox" || memberships[0].role_key !== "OWNER" || memberships[0].status !== "ACTIVE")) {
+      appendClearedSessionCookies(cookieHeaders);
+      return {authenticated:false,cookieHeaders};
+    }
 
     return {
       authenticated: true,
       session: {
         identity: {
           userId,
-          email,
+          email: sandbox ? "owner@local.invalid" : email,
           emailVerified: verified.body.email_verified === true,
         },
+        sandbox,
+        ...(sandbox ? {sandboxAccess:false} : {}),
         memberships,
         ownerBootstrapAllowed: memberships.length === 0 && responseData.ownerBootstrapAllowed === true,
         accessToken,

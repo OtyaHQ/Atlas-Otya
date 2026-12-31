@@ -26,7 +26,7 @@ type Membership = {
   status?: string;
   company_status?: string;
 };
-type Session = { user: { userId: string; email: string; emailVerified: boolean }; memberships: Membership[]; sandbox?: boolean; ownerBootstrapAllowed?: boolean; };
+type Session = { user: { userId: string; email: string; emailVerified: boolean }; memberships: Membership[]; sandbox?: boolean; sandboxAccess?: boolean; ownerBootstrapAllowed?: boolean; };
 type Branch = { id: string; name: string; district?: string | null; town_council?: string | null };
 type Staff = { membership_id: string; display_name: string; email: string; role_key: string; membership_status: string; branch_name?: string | null };
 type Invitation = { id: string; email: string; display_name: string; role_key: string; status: string; delivery_status: string; expires_at: string; branch_name?: string | null };
@@ -212,14 +212,14 @@ export default function OtyaWorkspace() {
     let cancelled = false;
     (async () => {
       try {
-        const result = await api<{ authenticated: boolean; user?: Session["user"]; memberships?: Membership[]; sandbox?: boolean; ownerBootstrapAllowed?: boolean; }>("/api/otyapoint/session");
+        const result = await api<{ authenticated: boolean; user?: Session["user"]; memberships?: Membership[]; sandbox?: boolean; sandboxAccess?: boolean; ownerBootstrapAllowed?: boolean; }>("/api/otyapoint/session");
         if (!result.authenticated || !result.user) {
           window.location.replace("/workspace/sign-in");
           return;
         }
         if (cancelled) return;
         if (!Array.isArray(result.memberships) || result.memberships.some(item => !item || typeof item.company_id !== "string" || typeof item.role_key !== "string")) throw new Error("Your company access could not be verified. Refresh to try again.");
-        const nextSession = { user: result.user, memberships: result.memberships, sandbox: result.sandbox === true, ownerBootstrapAllowed: result.ownerBootstrapAllowed === true };
+        const nextSession = { user: result.user, memberships: result.memberships, sandbox: result.sandbox === true, sandboxAccess: result.sandboxAccess === true, ownerBootstrapAllowed: result.ownerBootstrapAllowed === true };
         setSession(nextSession);
         const first = nextSession.memberships[0];
         if (first?.company_id) setCompanyId(first.company_id);
@@ -443,7 +443,7 @@ export default function OtyaWorkspace() {
   }
 
   async function logout() {
-    if (session?.sandbox) { window.location.assign("/cdn-cgi/access/logout"); return; }
+    if (session?.sandboxAccess) { window.location.assign("/cdn-cgi/access/logout"); return; }
     try {
       await api("/api/otyapoint/logout", { method: "POST", body: "{}" });
     } finally {
