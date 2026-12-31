@@ -14,4 +14,6 @@ export const EXPECTED_MIGRATIONS = Object.freeze([
   ["0013_company_governance_compliance", "edc0866e5e7db5c455a48b9572cfd37c72e03f97c0d731f5672f8ab371489687"],
   ["0014_journal_branch_scope", "e55addab512b9fc71136cde4025887d735fca51b5f81a9a8c247e07237301472"],
   ["0015_reconciliation_null_provider_scope", "e26738095a686326cbfc5d4d2128d54cdbdc833dc81567b7ee23377afabd3472"],
+  ["0016_customer_receipt_owners", "dad16cdd10f9567d1d277a20181e73ad093ec7d2290ffc07474c59a18c9dbbfd"],
+  ["0017_operations_control_events", "9130ec29354c3dbd61df07b14b107c186e40080c1086b77a8323529e3f51535a"],
 ].map(entry => Object.freeze(entry)));
