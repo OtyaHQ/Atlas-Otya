@@ -51,10 +51,17 @@ test("actual Atlas cash issuance associates only a consented OID subject, preser
     assert.equal(sessionResponse.status,201,await sessionResponse.clone().text());
     const session=(await sessionResponse.json()).data;
     const sale={paymentMethod:"CASH",cashSessionId:session.id,items:[{productId:product.id,quantity:1}]};
-    const numberRequest={...sale,customerPhone:phone,customerReceiptRequested:true};
+    const numberRequest={...sale,customerPhone:phone,customerReceiptRequested:true,expectedTotalAmount:1500};
     const count=table=>db.sqlite.prepare("SELECT count(*) AS n FROM "+table).get().n;
     assert.equal((await post("/v1/sales",{...numberRequest,recipientSubject:"synthetic-other"},"receipt-invalid-01")).status,400);
     assert.equal((await post("/v1/sales",{...sale,customerPhone:phone},"receipt-invalid-02")).status,400);
+    assert.equal((await post("/v1/sales",{...numberRequest,expectedTotalAmount:0},"receipt-invalid-total")).status,400);
+    const amountChanged=await post("/v1/sales",{...numberRequest,expectedTotalAmount:1200},"receipt-total-mismatch");
+    assert.equal(amountChanged.status,409);
+    assert.equal((await amountChanged.json()).error,"retail_total_changed");
+    assert.equal(count("sales"),0);
+    assert.equal(count("issued_receipts"),0);
+    assert.equal(count("payment_intents"),0);
     assert.equal(resolutionCalls,0);
     const issued=await post("/v1/sales",numberRequest,"receipt-sale-001");
     assert.equal(issued.status,201,await issued.clone().text());
@@ -71,6 +78,7 @@ test("actual Atlas cash issuance associates only a consented OID subject, preser
     assert.equal(replayBody.idempotentReplay,true);
     assert.equal(replayBody.data.issuedReceiptId,issuedBody.data.issuedReceiptId);
     assert.equal((await post("/v1/sales",{...numberRequest,customerPhone:"+256700000002"},"receipt-sale-001")).status,409);
+    assert.equal((await post("/v1/sales",{...numberRequest,expectedTotalAmount:1200},"receipt-sale-001")).status,409);
     assert.equal(resolutionCalls,1);
     assert.equal((await post("/v1/sales",{...numberRequest,customerPhone:"+256700000002"},"receipt-sale-002")).status,201);
     oidUnavailable=true;

@@ -1,6 +1,9 @@
 name: Backup Atlas D1 to private R2
 
 on:
+  schedule:
+    # 02:17 Africa/Kampala daily (23:17 UTC); deployments share the same concurrency group.
+    - cron: '17 23 * * *'
   workflow_dispatch:
     inputs:
       rehearse_restore:
@@ -18,7 +21,7 @@ concurrency:
 jobs:
   backup:
     name: Export, store and verify OtyaPoint D1 backup
-    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
     runs-on: ubuntu-latest
     timeout-minutes: 30
     environment: production
@@ -58,19 +61,7 @@ jobs:
             echo "::error::Configure the dedicated ATLAS_PRODUCTION_D1_BACKUP_TOKEN in the production GitHub Environment."
             exit 1
           }
-          node --input-type=module - <<'NODE'
-          const response = await fetch('https://api.cloudflare.com/client/v4/accounts/' + process.env.CLOUDFLARE_ACCOUNT_ID + '/tokens/verify', {
-            headers: { Authorization: 'Bearer ' + process.env.CLOUDFLARE_API_TOKEN },
-            signal: AbortSignal.timeout(15000),
-            redirect: 'error'
-          });
-          const body = await response.json().catch(() => null);
-          if (!response.ok || body?.success !== true || body?.result?.status !== 'active' ||
-              !/^[a-f0-9]{32}$/.test(body?.result?.id || '')) {
-            throw new Error('Dedicated backup account token is inactive or cannot be verified');
-          }
-          console.log('Dedicated backup account token is active.');
-          NODE
+          node scripts/verify-backup-token.mjs
 
       - name: Verify the runner provides AWS CLI
         run: aws --version
@@ -101,8 +92,8 @@ jobs:
           EXPECTED_BYTES: ${{ steps.export.outputs.bytes }}
         run: bash scripts/verify-backup-r2.sh verify
 
-      - name: Rehearse verified snapshot locally (optional)
-        if: inputs.rehearse_restore == true
+      - name: Rehearse verified snapshot locally (scheduled or requested)
+        if: github.event_name == 'schedule' || inputs.rehearse_restore == true
         shell: bash
         env:
           EXPECTED_SHA256: ${{ steps.export.outputs.sha256 }}
@@ -112,7 +103,9 @@ jobs:
           VERIFY_FILE="$RUNNER_TEMP/otyapoint-d1-verify-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.sql"
           python3 scripts/verify_backup_restore.py "$VERIFY_FILE" --sha256 "$EXPECTED_SHA256" \
             --expect-table opoint_schema_migrations --expect-table companies \
-            --expect-table sales --expect-table journal_entries --expect-table journal_lines
+            --expect-table sales --expect-table journal_entries --expect-table journal_lines \
+            --expect-table staff_memberships --expect-table issued_receipts \
+            --expect-table customer_receipt_owners --expect-table cash_session_control_events
           echo "Local SQLite rehearsal passed; this is not D1 or application-level restore certification."
 
       - name: Remove temporary SQL files from the runner
@@ -123,3 +116,23 @@ jobs:
           rm -f \
             "$RUNNER_TEMP/otyapoint-d1-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.sql" \
             "$RUNNER_TEMP/otyapoint-d1-verify-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.sql"
+
+      - name: Report backup and recovery result
+        if: always()
+        shell: bash
+        env:
+          BACKUP_STATUS: ${{ job.status }}
+          REHEARSAL_REQUESTED: ${{ github.event_name == 'schedule' || inputs.rehearse_restore == true }}
+        run: |
+          set -euo pipefail
+          if [[ "$BACKUP_STATUS" = success ]]; then
+            printf '%s\n' '## Atlas production backup verified' 'Private R2 read-back checksum and size matched.' >> "$GITHUB_STEP_SUMMARY"
+            if [[ "$REHEARSAL_REQUESTED" = true ]]; then
+              printf '%s\n' 'Isolated SQLite recovery rehearsal passed. No production restore occurred.' >> "$GITHUB_STEP_SUMMARY"
+            else
+              printf '%s\n' 'Manual backup only: recovery rehearsal was not requested.' >> "$GITHUB_STEP_SUMMARY"
+            fi
+          else
+            echo '::error::Atlas backup or recovery did not complete. Review this run and the dedicated credential; do not assume recovery coverage.'
+            printf '%s\n' '## Atlas backup or recovery did not complete' 'Review the failed step, dedicated credential expiry and private R2 access. No fallback credentials are permitted.' >> "$GITHUB_STEP_SUMMARY"
+          fi

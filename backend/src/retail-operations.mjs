@@ -102,6 +102,12 @@ export function validateRetailSaleRequest(body) {
     items.push({ productId, quantity });
   }
   const customerId = clean(body?.customerId, 80) || null;
+  // A reviewed cash quote may supply the amount collected. It is a comparison,
+  // not a client-selected price. Existing trusted callers without it stay
+  // compatible; any new cashier UI must send the confirmed server quote total.
+  const expectedTotalAmount = body?.expectedTotalAmount;
+  if (expectedTotalAmount !== undefined && (!Number.isSafeInteger(expectedTotalAmount) || expectedTotalAmount <= 0 || expectedTotalAmount > MAX_UGX))
+    return { error: "invalid_expected_cash_total", status: 400 };
   if (['customerSubject','identitySubject','recipientSubject'].some(key => Object.hasOwn(body,key)))
     return { error: 'customer_identity_must_be_resolved', status: 400 };
   const hasPhone = body?.customerPhone != null && body.customerPhone !== "";
@@ -109,7 +115,7 @@ export function validateRetailSaleRequest(body) {
   if ((hasPhone && (!customerPhone || body.customerReceiptRequested !== true)) ||
       (!hasPhone && body.customerReceiptRequested === true))
     return { error: 'verified_customer_receipt_request_required', status: 400 };
-  return { value: { cashSessionId, items, customerId, ...(customerPhone ? {customerPhone} : {}) } };
+  return { value: { cashSessionId, items, customerId, ...(expectedTotalAmount !== undefined ? {expectedTotalAmount} : {}), ...(customerPhone ? {customerPhone} : {}) } };
 }
 
 export function calculateCashDifference(expected, counted) {
@@ -535,6 +541,7 @@ async function createCashSale(request, env, identity, membership, context) {
     customerId: normalized.value.customerId,
     branchId: context.scopedBranchId,
     paymentMethod: "CASH",
+    ...(normalized.value.expectedTotalAmount !== undefined ? {expectedTotalAmount:normalized.value.expectedTotalAmount} : {}),
   };
   const routing = await prepareReceiptRouting(env, normalized.value.customerPhone);
   const fingerprint = await sha256(JSON.stringify({...saleInput, ...(routing.fingerprint ? {receiptRouting:routing.fingerprint} : {})}));
@@ -601,6 +608,9 @@ async function createCashSale(request, env, identity, membership, context) {
     return json({ error: amounts.error || "sale_total_must_be_positive", requestId: context.requestId }, 400, context.requestId);
   }
 
+  if (saleInput.expectedTotalAmount !== undefined && saleInput.expectedTotalAmount !== amounts.value.totalAmount) {
+    return json({error:"retail_total_changed",requestId:context.requestId},409,context.requestId);
+  }
   const chartResult = await env.DB.prepare(
     "SELECT id,account_code FROM ledger_accounts WHERE company_id=?1 AND status='ACTIVE' AND account_code IN ('1200','4000','5000')"
   ).bind(context.companyId).all();
