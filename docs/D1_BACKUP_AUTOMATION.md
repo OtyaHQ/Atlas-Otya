@@ -1,6 +1,6 @@
-# OtyaPoint backup and recovery policy
+# Atlas backup and recovery policy
 
-OtyaPoint business data and recovery copies are private. This public document describes the policy only; it does not publish storage names, backup object paths, account identifiers, API token names, hashes or operational commands.
+Atlas business data and recovery copies are private. This public document describes the policy only; it does not publish storage names, backup object paths, account identifiers, API token names, hashes or operational commands.
 
 ## Backup principles
 
@@ -19,5 +19,7 @@ A successful upload is not sufficient. The automation must read the object back 
 The schedule, retention period, alert routing and recurring restore-drill evidence must be reviewed by the Otya operations owner. Do not label backups fully operational until scheduled runs and restore tests have succeeded.
 
 ## Access control
+
+D1 export authorization and private R2 object storage authorization are separate. The export credential is restricted to the required D1 operations, while storage credentials are restricted to object read/write on the dedicated backup bucket. Both are checked before export; no credential is derived from, or substituted for, the other. The same storage verification routine is used by standalone backup and gated production deployment.
 
 Backup credentials must be scoped to the minimum required account and operations. They must never be committed to this repository, included in public documentation, pasted into chat or written to logs. Detailed access policy and recovery instructions belong in a private Otya operations workspace.

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 const workflow = readFileSync(new URL("../.github/workflows/deploy-api.yml", import.meta.url), "utf8");
+const backupStorage = readFileSync(new URL("./verify-backup-r2.sh", import.meta.url), "utf8");
 const runner = readFileSync(new URL("./apply-opoint-production-migrations.mjs", import.meta.url), "utf8");
 
 test("production deployment requires manual explicit DEPLOY selection on main", () => {
@@ -20,8 +21,9 @@ test("production deployment verifies private R2 backup before SQL migrations and
   const deploy = workflow.indexOf("Deploy the private production Worker after backup and schema verification");
   assert.ok(backup >= 0 && upload > backup && migrate > upload && deploy > migrate);
   assert.ok(workflow.includes("OTYAPOINT_BACKUP_CLOUDFLARE_API_TOKEN"));
-  assert.ok(workflow.includes("ACTUAL_SHA256"));
-  assert.ok(workflow.includes("ACTUAL_BYTES"));
+  assert.ok(workflow.includes("run: bash scripts/verify-backup-r2.sh verify"));
+  assert.ok(backupStorage.includes("ACTUAL_SHA256"));
+  assert.ok(backupStorage.includes("ACTUAL_BYTES"));
 });
 
 test("production workflow never replays Wrangler migration history", () => {
