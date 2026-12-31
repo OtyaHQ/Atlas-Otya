@@ -80,9 +80,40 @@ test("ordinary browser workspace never provisions a company; invitations still w
   assert.match(client, /pendingMemberships\.length > 0/);
   assert.match(client, /Company access required/);
   assert.match(client, /Link staff registration/);
-  assert.doesNotMatch(client, /bootstrapCompany|FIRST-OWNER SETUP|company\/bootstrap|ownerBootstrapAllowed/);
+  assert.doesNotMatch(client, /bootstrapCompany|FIRST-OWNER SETUP|company\/bootstrap/);
+  assert.match(client, /session\.ownerBootstrapAllowed === true && session\.sandbox !== true && session\.user\.emailVerified === true/);
+  assert.match(client, /\/api\/otyapoint\/owner\/initialize/);
   const route = read("app/api/otyapoint/company/bootstrap/route.ts");
   assert.match(route, /company_creation_disabled/);
   assert.match(route, /status: 410/);
   assert.doesNotMatch(route, /proxyOpointRequest|\/v1\/companies/);
+});
+
+import { eligibleAtlasOwner, initializeAtlasOwner } from "../lib/server/owner-initialization.mjs";
+
+const request = (host="https://atlas.otya.site", origin=host, method="POST") => new Request(host + "/api/otyapoint/owner/initialize", {method,headers:{origin,"sec-fetch-site":"same-origin"}});
+const owner = {sandbox:false,ownerBootstrapAllowed:true,identity:{userId:"test-owner",emailVerified:true},memberships:[],accessToken:"synthetic-test-token"};
+test("owner initialization fails closed for wrong host, method, origin, unverified user and missing authorization", async () => {
+  for (const [req,session] of [[request("https://atlas-staging.otya.site"),owner],[request("https://atlas.otya.site","https://example.test"),owner],[request("https://atlas.otya.site","https://atlas.otya.site","GET"),owner],[request(),{...owner,sandbox:true}],[request(),{...owner,ownerBootstrapAllowed:false}],[request(),{...owner,identity:{...owner.identity,emailVerified:false}}],[request(),{...owner,memberships:[{}]}]]) {
+    assert.equal(eligibleAtlasOwner(req,session),false);
+    const result=await initializeAtlasOwner(req,session,{fetch(){throw new Error("must not fetch");}});
+    assert.equal(result.status,403);
+  }
+});
+test("only fixed Otya business data is sent to the independent private JWT verifier", async () => {
+  let calls=0;
+  const service={async fetch(req){calls++;assert.equal(req.url,"https://opoint/v1/companies");assert.equal(req.method,"POST");assert.equal(req.headers.get("authorization"),"Bearer synthetic-test-token");assert.equal(req.headers.get("idempotency-key"),"atlas-v1-owner-initialization");assert.deepEqual(await req.json(),{displayName:"Otya",branchName:"Main",ownerName:"Otya Owner"});return new Response(null,{status:201});}};
+  assert.deepEqual(await initializeAtlasOwner(request(),owner,service),{status:200,body:{ok:true}});
+  assert.equal(calls,1);
+  assert.equal((await initializeAtlasOwner(request(),owner,{fetch:async()=>new Response(null,{status:409})})).status,409);
+  assert.equal((await initializeAtlasOwner(request(),owner,{fetch:async()=>new Response(null,{status:403})})).status,403);
+});
+test("owner initialization does not trust caller-selected identity or company values", () => {
+  const route=read("app/api/otyapoint/owner/initialize/route.ts");
+  assert.match(route,/!hasSameOrigin\(request\)/);
+  assert.match(route,/Object\.keys\(parsed\.value\)\.length !== 0/);
+  assert.match(route,/await getOtyaSession\(request\)/);
+  assert.match(route,/initializeAtlasOwner\(request, lookup\.session, bindings\?\.OPOINT_API\)/);
+  assert.match(read("backend/src/index.mjs"),/identity\.userId === authorizedOwnerSubject/);
+  assert.match(read("wrangler.toml"),/binding = "OTYAPOINT_BOOTSTRAP_OWNER_ID"\s+store_id = "[a-f0-9]+"\s+secret_name = "ATLAS_INITIAL_OWNER_SUBJECT"/);
 });

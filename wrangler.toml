@@ -15,8 +15,8 @@ PROVIDER_EXECUTION_ENABLED = "false"
 AI_ENABLED = "false"
 PHONE_VERIFICATION_ENABLED = "false"
 ACCOUNT_EVENT_EMAIL_ENABLED = "false"
-# First-owner creation remains disabled unless OTYAPOINT_BOOTSTRAP_OWNER_ID is
-# deliberately bound from Secrets Store after the founder OID subject is verified.
+# One-time initialization is limited to the explicitly verified owner subject.
+# Unbind this secret after successful initialization; the API permanently refuses a second company.
 
 [observability]
 enabled = true
@@ -52,6 +52,11 @@ secret_name = "OPOINT_INVITE_SERVICE_TOKEN"
 binding = "OPOINT_PHONE_SERVICE_TOKEN"
 store_id = "a1df6b906c6e4c1da6e7687330ea0f9c"
 secret_name = "OPOINT_PHONE_SERVICE_TOKEN"
+
+[[secrets_store_secrets]]
+binding = "OTYAPOINT_BOOTSTRAP_OWNER_ID"
+store_id = "a1df6b906c6e4c1da6e7687330ea0f9c"
+secret_name = "ATLAS_INITIAL_OWNER_SUBJECT"
 
 [triggers]
 crons = ["*/5 * * * *"]
