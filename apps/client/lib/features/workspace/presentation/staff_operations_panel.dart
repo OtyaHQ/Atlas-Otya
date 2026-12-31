@@ -634,7 +634,8 @@ class _StaffOperationsPanelState extends State<StaffOperationsPanel> {
                   amount(quote!['total']),
                   style: Theme.of(context).textTheme.headlineSmall,
                 ),
-                for (final line in quote!['lines'] as List<Map<String, dynamic>>)
+                for (final line
+                    in quote!['lines'] as List<Map<String, dynamic>>)
                   ListTile(
                     title: Text(str(line['name'])),
                     subtitle: Text('Quantity ${line['quantity']}'),
