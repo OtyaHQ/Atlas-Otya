@@ -124,6 +124,22 @@ function executeMigration(version) {
   }
 }
 
+
+// A valid schema may precede first-owner setup. Never seed a company, branch,
+// membership or fake ledger entries here. An existing business must still have
+// exactly one active primary branch; an uninitialized database must be empty.
+export function validateProductionBranchState(row) {
+  const fields = ["company_count", "branch_count", "branch_companies", "active_branches", "active_primaries", "operational_records"];
+  if (!row || fields.some(key => !Number.isSafeInteger(row[key]) || row[key] < 0)) {
+    fail("Production Atlas company state is unavailable or malformed");
+  }
+  if (row.company_count === 0 && fields.every(key => row[key] === 0)) return "uninitialized";
+  if (row.company_count === 1 && row.branch_companies === 1 &&
+      row.branch_count >= row.active_branches && row.active_branches >= 1 &&
+      row.active_primaries === 1) return "initialized";
+  fail("Production Atlas company or primary branch state requires manual reconciliation");
+}
+
 async function verifyBranchMigration() {
   const rows = await query("SELECT " +
     "EXISTS(SELECT 1 FROM pragma_table_info('branches') WHERE name='is_primary') AS primary_column," +
@@ -134,14 +150,18 @@ async function verifyBranchMigration() {
       Number(row.primary_index) !== 1 || Number(row.primary_guard) !== 1) {
     fail("Migration 0012 ledger row exists but one or more required branch schema guards are missing");
   }
-  const branchRows = await query("SELECT COUNT(DISTINCT company_id) AS companies," +
-    "SUM(CASE WHEN status='ACTIVE' THEN 1 ELSE 0 END) AS active_branches," +
-    "SUM(CASE WHEN status='ACTIVE' AND is_primary=1 THEN 1 ELSE 0 END) AS active_primaries FROM branches");
-  const branch = branchRows[0];
-  if (!branch || Number(branch.companies) !== 1 ||
-      Number(branch.active_branches) < 1 || Number(branch.active_primaries) !== 1) {
-    fail("Primary-branch backfill did not produce exactly one active primary branch for the single Opoint company");
-  }
+  const branchRows = await query("SELECT " +
+    "(SELECT COUNT(*) FROM companies) AS company_count," +
+    "(SELECT COUNT(*) FROM branches) AS branch_count," +
+    "(SELECT COUNT(DISTINCT company_id) FROM branches) AS branch_companies," +
+    "(SELECT COUNT(*) FROM branches WHERE status='ACTIVE') AS active_branches," +
+    "(SELECT COUNT(*) FROM branches WHERE status='ACTIVE' AND is_primary=1) AS active_primaries," +
+    "(SELECT COUNT(*) FROM staff_memberships)+(SELECT COUNT(*) FROM sales)+(SELECT COUNT(*) FROM journal_entries)+" +
+    "(SELECT COUNT(*) FROM journal_lines)+(SELECT COUNT(*) FROM audit_events)+(SELECT COUNT(*) FROM products)+" +
+    "(SELECT COUNT(*) FROM stock_movements)+(SELECT COUNT(*) FROM business_expenses) AS operational_records");
+  const state = validateProductionBranchState(branchRows[0]);
+  console.log("Verified Atlas company state: " + state + ".");
+
 }
 
 async function verifyGovernanceMigration() {
@@ -395,6 +415,15 @@ async function main() {
     rows = await query("SELECT version,checksum_sha256 FROM opoint_schema_migrations ORDER BY version");
     count = validateMigrationLedger(rows);
     if (count !== 15) fail("Migration 0015 did not append the expected ledger record");
+  }
+
+  // Verify the baseline before applying any new schema to an existing 0015+ database.
+  // An uninitialized empty company is a valid release state; actual onboarding is separate.
+  if (count >= 15) {
+    await verifyBranchMigration();
+    await verifyGovernanceMigration();
+    await verifyJournalBranchMigration();
+    await verifyReconciliationNullProviderMigration();
   }
 
   if (count === 15) {

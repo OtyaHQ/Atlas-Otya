@@ -20,7 +20,7 @@ test("production deployment verifies private R2 backup before SQL migrations and
   const migrate = workflow.indexOf("Apply only checksum-verified Opoint production migrations 0012 through 0017");
   const deploy = workflow.indexOf("Deploy the private production Worker after backup and schema verification");
   assert.ok(backup >= 0 && upload > backup && migrate > upload && deploy > migrate);
-  assert.ok(workflow.includes("OTYAPOINT_BACKUP_CLOUDFLARE_API_TOKEN"));
+  assert.ok(workflow.includes("ATLAS_PRODUCTION_D1_BACKUP_TOKEN"));
   assert.ok(workflow.includes("run: bash scripts/verify-backup-r2.sh verify"));
   assert.ok(backupStorage.includes("ACTUAL_SHA256"));
   assert.ok(backupStorage.includes("ACTUAL_BYTES"));
