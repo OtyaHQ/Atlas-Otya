@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { EXPECTED_MIGRATIONS, validateMigrationLedger, verifyMigrationSourceChecksum } from "./apply-opoint-production-migrations.mjs";
+import { EXPECTED_MIGRATIONS, validateMigrationLedger, validateProductionBranchState, verifyMigrationSourceChecksum } from "./apply-opoint-production-migrations.mjs";
 
 const rowsFor = count => EXPECTED_MIGRATIONS.slice(0, count).map(([version, checksum_sha256]) => ({ version, checksum_sha256 }));
 
@@ -40,4 +40,27 @@ test("forward migration source files match their reviewed embedded SHA-256 check
   assert.ok(readFileSync("backend/schema/migrations/0015_reconciliation_null_provider_scope.sql", "utf8").includes("WHERE provider_code IS NULL"));
   const migration = readFileSync("backend/schema/migrations/0014_journal_branch_scope.sql", "utf8");
   assert.ok(migration.includes("journal_entry_branch_delete_guard"));
+});
+
+const emptyBranchState = {company_count:0,branch_count:0,branch_companies:0,active_branches:0,active_primaries:0,operational_records:0};
+test("empty production schema can migrate without generating a company or synthetic records", () => {
+  assert.equal(validateProductionBranchState(emptyBranchState), "uninitialized");
+  for (const key of Object.keys(emptyBranchState)) {
+    assert.throws(() => validateProductionBranchState({...emptyBranchState,[key]:1}), /requires manual reconciliation/);
+  }
+  assert.throws(() => validateProductionBranchState({...emptyBranchState,company_count:null}), /malformed/);
+});
+test("existing company must retain a single active primary branch and any historical records", () => {
+  const valid={company_count:1,branch_count:3,branch_companies:1,active_branches:2,active_primaries:1,operational_records:99};
+  assert.equal(validateProductionBranchState(valid),"initialized");
+  for (const change of [{company_count:2},{branch_companies:2},{active_primaries:0},{active_primaries:2},{active_branches:0},{branch_count:1}]) {
+    assert.throws(() => validateProductionBranchState({...valid,...change}), /requires manual reconciliation/);
+  }
+});
+test("baseline integrity check precedes migration 0016", () => {
+  const source=readFileSync("scripts/apply-opoint-production-migrations.mjs","utf8");
+  const baseline=source.indexOf("if (count >= 15)");
+  const migration=source.indexOf("if (count === 15)",baseline);
+  assert.ok(baseline>=0 && migration>baseline);
+  assert.match(source.slice(baseline,migration),/await verifyBranchMigration\(\)/);
 });

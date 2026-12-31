@@ -47,7 +47,7 @@ jobs:
         shell: bash
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
-          CLOUDFLARE_API_TOKEN: ${{ secrets.OTYAPOINT_BACKUP_CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.ATLAS_PRODUCTION_D1_BACKUP_TOKEN }}
         run: |
           set -euo pipefail
           [[ "$CLOUDFLARE_ACCOUNT_ID" =~ ^[a-f0-9]{32}$ ]] || {
@@ -55,7 +55,7 @@ jobs:
             exit 1
           }
           test -n "$CLOUDFLARE_API_TOKEN" || {
-            echo "::error::Configure the dedicated OTYAPOINT_BACKUP_CLOUDFLARE_API_TOKEN in the production GitHub Environment."
+            echo "::error::Configure the dedicated ATLAS_PRODUCTION_D1_BACKUP_TOKEN in the production GitHub Environment."
             exit 1
           }
           node --input-type=module - <<'NODE'
@@ -86,7 +86,7 @@ jobs:
         id: export
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
-          CLOUDFLARE_API_TOKEN: ${{ secrets.OTYAPOINT_BACKUP_CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.ATLAS_PRODUCTION_D1_BACKUP_TOKEN }}
         run: node scripts/export-d1-backup.mjs
 
       - name: Upload the snapshot to private R2 and verify its checksum
