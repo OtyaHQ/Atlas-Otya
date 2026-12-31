@@ -16,7 +16,7 @@ test("production deployment requires manual explicit DEPLOY selection on main", 
 test("production deployment verifies private R2 backup before SQL migrations and Worker deploy", () => {
   const backup = workflow.indexOf("Export a consistent production D1 snapshot");
   const upload = workflow.indexOf("Upload the snapshot to private R2 and verify its checksum");
-  const migrate = workflow.indexOf("Apply only checksum-verified Opoint production migrations 0012 through 0015");
+  const migrate = workflow.indexOf("Apply only checksum-verified Opoint production migrations 0012 through 0017");
   const deploy = workflow.indexOf("Deploy the private production Worker after backup and schema verification");
   assert.ok(backup >= 0 && upload > backup && migrate > upload && deploy > migrate);
   assert.ok(workflow.includes("OTYAPOINT_BACKUP_CLOUDFLARE_API_TOKEN"));
