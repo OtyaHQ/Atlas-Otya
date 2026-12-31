@@ -26,7 +26,7 @@ type Membership = {
   status?: string;
   company_status?: string;
 };
-type Session = { user: { userId: string; email: string; emailVerified: boolean }; memberships: Membership[]; sandbox?: boolean;  };
+type Session = { user: { userId: string; email: string; emailVerified: boolean }; memberships: Membership[]; sandbox?: boolean; ownerBootstrapAllowed?: boolean; };
 type Branch = { id: string; name: string; district?: string | null; town_council?: string | null };
 type Staff = { membership_id: string; display_name: string; email: string; role_key: string; membership_status: string; branch_name?: string | null };
 type Invitation = { id: string; email: string; display_name: string; role_key: string; status: string; delivery_status: string; expires_at: string; branch_name?: string | null };
@@ -97,6 +97,8 @@ export default function OtyaWorkspace() {
   const focusSection = useRef(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [ownerInitializing, setOwnerInitializing] = useState(false);
+  const ownerInitInFlight = useRef(false);
   const invitationInFlight = useRef(false);
   const [inviteName, setInviteName] = useState("");
   const [inviteEmail, setInviteEmail] = useState("");
@@ -210,14 +212,14 @@ export default function OtyaWorkspace() {
     let cancelled = false;
     (async () => {
       try {
-        const result = await api<{ authenticated: boolean; user?: Session["user"]; memberships?: Membership[]; sandbox?: boolean;  }>("/api/otyapoint/session");
+        const result = await api<{ authenticated: boolean; user?: Session["user"]; memberships?: Membership[]; sandbox?: boolean; ownerBootstrapAllowed?: boolean; }>("/api/otyapoint/session");
         if (!result.authenticated || !result.user) {
           window.location.replace("/workspace/sign-in");
           return;
         }
         if (cancelled) return;
         if (!Array.isArray(result.memberships) || result.memberships.some(item => !item || typeof item.company_id !== "string" || typeof item.role_key !== "string")) throw new Error("Your company access could not be verified. Refresh to try again.");
-        const nextSession = { user: result.user, memberships: result.memberships, sandbox: result.sandbox === true };
+        const nextSession = { user: result.user, memberships: result.memberships, sandbox: result.sandbox === true, ownerBootstrapAllowed: result.ownerBootstrapAllowed === true };
         setSession(nextSession);
         const first = nextSession.memberships[0];
         if (first?.company_id) setCompanyId(first.company_id);
@@ -514,7 +516,22 @@ export default function OtyaWorkspace() {
 
         {session.memberships.length === 0 ? (
           <section style={panel}>
-            {!pendingMembershipsLoaded ? (
+            {session.ownerBootstrapAllowed === true && session.sandbox !== true && session.user.emailVerified === true ? (
+              <>
+                <h2>Activate your Otya workspace</h2>
+                <p style={muted}>Your verified owner account is authorized for a one-time initialization of Otya and its Main branch. No other company can be created.</p>
+                <button type="button" disabled={ownerInitializing} style={primaryButton} onClick={async () => {
+                  if (ownerInitInFlight.current) return;
+                  ownerInitInFlight.current = true;
+                  setOwnerInitializing(true); setError("");
+                  try {
+                    await api("/api/otyapoint/owner/initialize", { method: "POST", body: "{}" });
+                    window.location.reload();
+                  } catch (reason) { setError(reason instanceof Error ? reason.message : "Could not initialize the workspace."); }
+                  finally { ownerInitInFlight.current = false; setOwnerInitializing(false); }
+                }}>{ownerInitializing ? "Activating…" : "Activate Otya workspace"}</button>
+              </>
+            ) : !pendingMembershipsLoaded ? (
               <>
                 <h2>Checking staff access</h2>
                 <p style={muted}>Atlas could not confirm whether this Otya Account already has a pending company membership.</p>
