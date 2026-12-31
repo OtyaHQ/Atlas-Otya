@@ -16,7 +16,7 @@ const hooks = registerHooks({
 });
 const { getOtyaSession, proxyOpointRequest, readJsonBody, hasSameOrigin, ACCESS_COOKIE, REFRESH_COOKIE } =
   await import("../lib/server/otya-runtime.ts");
-const { readBrowserView } = await import("../lib/server/browser-views.ts");
+const { readBrowserView, writeBrowserView } = await import("../lib/server/browser-views.ts");
 const calls = [];
 const browserRequests = [];
 let browserResponse = () => Response.json({ data: [] });
@@ -359,4 +359,53 @@ test("Atlas proxy preserves bodyless upstream responses and private cache contro
     assert.equal(response.status, 200);
     assert.equal(await response.text(), "");
   } finally { scope(); }
+});
+
+
+function productWrite(query="view=products&companyId=company-a",body={sku:"PHONE-001",name:"Phone",unitOfMeasure:"piece",costAmount:1000,sellingAmount:1500},headers={}) {
+  return viewRequest(query,{method:"POST",body:JSON.stringify(body),headers:{origin:"https://opoint.invalid","sec-fetch-site":"same-origin","content-type":"application/json",...headers}});
+}
+test("catalog creation validates same-origin, strict scope, and field allowlist before accessing backend", async () => {
+  scope();
+  for (const req of [
+    productWrite("view=products&companyId=company-a",undefined,{origin:"https://evil.invalid"}),
+    productWrite("view=products&companyId=company-a&companyId=company-b"),
+    productWrite("view=finance-records&companyId=company-a"),
+    productWrite("view=products&companyId=company-a&path=/v1/staff"),
+    productWrite(undefined,{sku:"PHONE-001",name:"Phone",unitOfMeasure:"piece",costAmount:1,sellingAmount:2,companyId:"other"}),
+  ]) {
+    calls.length=0;
+    assert.ok([400,403].includes((await writeBrowserView(req)).status));
+    assert.equal(calls.length,0);
+  }
+});
+test("catalog creation denies inactive or unauthorized employees and foreign company IDs", async () => {
+  for (const [role,status,companyId] of [["CASHIER","ACTIVE","company-a"],["OWNER","SUSPENDED","company-a"],["OWNER","ACTIVE","company-b"]]) {
+    scope(role,status);
+    const response=await writeBrowserView(productWrite("view=products&companyId="+companyId));
+    assert.equal(response.status,403);
+    assert.equal(browserRequests.length,0);
+  }
+});
+test("catalog creation uses canonical API, exact company scope and projects successful response", async () => {
+  scope("MANAGER");
+  browserResponse=()=>Response.json({data:{id:"product-a",private:"not_returned"}},{status:201});
+  const response=await writeBrowserView(productWrite());
+  assert.equal(response.status,201);
+  assert.deepEqual(await response.json(),{data:{id:"product-a"}});
+  assert.equal(browserRequests.length,1);
+  const req=browserRequests[0];
+  assert.equal(new URL(req.url).pathname,"/v1/products");
+  assert.equal(new URL(req.url).searchParams.get("companyId"),"company-a");
+  assert.equal(req.headers.get("x-company-id"),"company-a");
+  assert.deepEqual(await req.json(),{sku:"PHONE-001",name:"Phone",costAmount:1000,sellingAmount:1500,unitOfMeasure:"piece"});
+});
+test("catalog creation reports duplicate SKU and ambiguous failure without upstream leakage", async () => {
+  scope();
+  for (const [status,expected,error] of [[409,409,"product_sku_already_exists"],[423,423,"company_setup_incomplete"],[500,503,"product_creation_unconfirmed"],[201,503,"product_creation_unconfirmed"]]) {
+    browserResponse=()=>Response.json({error:"private diagnostic"},{status});
+    const response=await writeBrowserView(productWrite());
+    assert.equal(response.status,expected);
+    assert.deepEqual(await response.json(),{error});
+  }
 });

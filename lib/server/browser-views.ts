@@ -1,5 +1,5 @@
 import "server-only";
-import { getOtyaSession, getOtyaWorkerBindings, jsonResponse } from "./otya-runtime";
+import { getOtyaSession, getOtyaWorkerBindings, jsonResponse, hasSameOrigin, readJsonBody } from "./otya-runtime";
 
 const FINANCE_ROLES = new Set(["OWNER", "ADMIN", "ACCOUNTANT", "AUDITOR"]);
 const FINANCE_KINDS = new Set(["expenses", "purchases", "reconciliations", "journals", "payments", "cash-sessions", "suppliers"]);
@@ -189,3 +189,58 @@ export async function readBrowserView(request: Request): Promise<Response> {
   }
 }
 
+
+
+// Catalog writes use the same private BFF, fixed backend path and company scope.
+// Backend membership, company activation and retail assignment checks remain authoritative.
+export async function writeBrowserView(request: Request): Promise<Response> {
+  if (request.method !== "POST") return jsonResponse({error:"method_not_allowed"},405);
+  if (!hasSameOrigin(request)) return jsonResponse({error:"same_origin_required"},403);
+  const params = new URL(request.url).searchParams;
+  const companyId = params.get("companyId") || "";
+  if (!VALID_ID.test(companyId) || params.get("view") !== "products" ||
+      params.getAll("companyId").length !== 1 || params.getAll("view").length !== 1 ||
+      [...params.keys()].some(key => !["companyId","view"].includes(key))) {
+    return jsonResponse({error:"invalid_product_action"},400);
+  }
+  const parsed = await readJsonBody(request,4096);
+  if ("error" in parsed) return jsonResponse({error:parsed.error},parsed.status);
+  const body = parsed.value;
+  const keys = ["sku","name","costAmount","sellingAmount","unitOfMeasure"];
+  if (Object.keys(body).some(key => !keys.includes(key)) ||
+      typeof body.sku !== "string" || typeof body.name !== "string" ||
+      typeof body.unitOfMeasure !== "string" ||
+      typeof body.costAmount !== "number" || typeof body.sellingAmount !== "number") {
+    return jsonResponse({error:"invalid_product_input"},400);
+  }
+  const lookup = await getOtyaSession(request);
+  if ("error" in lookup) return jsonResponse({error:lookup.error},lookup.status,lookup.cookieHeaders);
+  if (!lookup.authenticated) return jsonResponse({error:"authentication_required"},401,lookup.cookieHeaders);
+  const {session} = lookup;
+  const membership = session.memberships.find(member => member.company_id === companyId && member.status === "ACTIVE");
+  if (!membership || !["OWNER","ADMIN","MANAGER"].includes(String(membership.role_key))) {
+    return jsonResponse({error:"product_access_denied"},403,session.cookieHeaders);
+  }
+  const bindings = await getOtyaWorkerBindings();
+  if (!bindings?.OPOINT_API) return jsonResponse({error:"company_service_unavailable"},503,session.cookieHeaders);
+  const target = new URL("/v1/products","https://opoint");
+  target.searchParams.set("companyId",companyId);
+  try {
+    const upstream = await bindings.OPOINT_API.fetch(new Request(target,{
+      method:"POST", headers:{authorization:`Bearer ${session.accessToken}`,"content-type":"application/json",accept:"application/json","X-Company-ID":companyId},
+      body:JSON.stringify(Object.fromEntries(keys.map(key=>[key,body[key]]))),
+      signal:AbortSignal.timeout(8000),redirect:"manual",
+    }));
+    if (upstream.status !== 201) {
+      await upstream.body?.cancel().catch(()=>{});
+      const errors:Record<number,string> = {400:"invalid_product_input",401:"authentication_required",403:"product_access_denied",409:"product_sku_already_exists",423:"company_setup_incomplete",429:"try_again_later"};
+      return jsonResponse({error:errors[upstream.status] || "product_creation_unconfirmed"},errors[upstream.status] ? upstream.status : 503,session.cookieHeaders);
+    }
+    const envelope = await boundedJson(upstream) as {data?:{id?:unknown}};
+    if (typeof envelope?.data?.id !== "string" || !VALID_ID.test(envelope.data.id)) throw new Error("invalid_product_response");
+    return jsonResponse({data:{id:envelope.data.id}},201,session.cookieHeaders);
+  } catch {
+    // The backend may have committed before a connection failure. Never retry a write automatically.
+    return jsonResponse({error:"product_creation_unconfirmed"},503,session.cookieHeaders);
+  }
+}
