@@ -10,7 +10,10 @@ class ReceiptPrinting {
     final issued = document['issuedAt'] as String;
     final utc = DateTime.parse(issued.endsWith('Z') ? issued : '${issued}Z');
     final local = utc.toUtc().add(const Duration(hours: 3));
-    final date = local.toIso8601String().substring(0, 16).replaceFirst('T', ' ');
+    final date = local
+        .toIso8601String()
+        .substring(0, 16)
+        .replaceFirst('T', ' ');
     final text = StringBuffer()
       ..writeln(document['companyName'])
       ..writeln(document['branchName'])
@@ -44,9 +47,6 @@ class ReceiptPrinting {
     return text.toString();
   }
 
-  static Future<void> open(Map<String, dynamic> document) =>
-      channel.invokeMethod<void>(
-        'printCustomerReceipt',
-        printableText(document),
-      );
+  static Future<void> open(Map<String, dynamic> document) => channel
+      .invokeMethod<void>('printCustomerReceipt', printableText(document));
 }

@@ -521,8 +521,7 @@ class _StaffOperationsPanelState extends State<StaffOperationsPanel> {
       }
     } catch (_) {
       if (mounted) {
-        message =
-            'Printing is unavailable or a print dialog is already open. The sale is unchanged.';
+        message = 'Printing is unavailable or a print dialog is already open. The sale is unchanged.';
       }
     }
   }
