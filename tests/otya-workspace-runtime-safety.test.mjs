@@ -486,3 +486,36 @@ test("overview shows primary tasks without exposing secondary navigation as home
   assert.deepEqual(workspaceHomeActions(cashier).map(x=>x.id),["purchases","catalog"]);
   assert.equal(resolveWorkspaceSection("#workspace-finance",cashier),"overview");
 });
+
+test("browser print fetches current scoped receipt and refuses stale or voided copies", async () => {
+  const { fetchCurrentCustomerReceipt } = await import("../app/workspace/customer-receipt-print.ts");
+  const reference = "TX-123";
+  const receipt = { reference, total: 2500 };
+  const record = { receiptNumber: reference, saleStatus: "COMPLETED", paymentState: "CASH_RECORDED",
+    paymentMethod: "CASH", receiptStatus: "ISSUED", totalAmount: 2500, customerReceipt: receipt };
+  const controller = new AbortController();
+  let data = record, status = 200, calls = 0;
+  const request = async (path, options) => {
+    calls++;
+    const url = new URL(path, "https://atlas.invalid");
+    assert.equal(url.pathname, "/api/otyapoint/browser-views");
+    assert.equal(url.searchParams.get("companyId"), "company-a");
+    assert.equal(url.searchParams.get("branchId"), "branch-a");
+    assert.equal(url.searchParams.get("receipt"), reference);
+    assert.equal(url.searchParams.get("view"), "purchase-lookup");
+    assert.equal(options.method, "GET");
+    assert.equal(options.cache, "no-store");
+    assert.equal(options.credentials, "same-origin");
+    assert.equal(options.signal, controller.signal);
+    return Response.json({data}, {status});
+  };
+  const check = () => fetchCurrentCustomerReceipt("company-a", "branch-a", reference, controller.signal, request);
+  assert.deepEqual(await check(), receipt);
+  for (const invalid of [{...record, receiptStatus:"VOIDED"}, {...record, paymentState:"REVERSAL_REVIEW"},
+    {...record, receiptNumber:"TX-456"}, {...record, customerReceipt:{...receipt,total:1}}, {...record, customerReceipt:null}]) {
+    data=invalid; assert.equal(await check(), null);
+  }
+  data=record; status=403; assert.equal(await check(), null);
+  status=200; controller.abort(); assert.equal(await check(),null);
+  assert.equal(calls,8);
+});

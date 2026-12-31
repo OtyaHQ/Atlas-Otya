@@ -6,10 +6,36 @@ export type CustomerReceipt = {
   items:{name:string;quantity:number;unitPrice:number;discount:number;total:number}[];
 };
 
-export function printCustomerReceipt(receipt:CustomerReceipt):boolean {
+export function openReceiptPrintWindow():Window|null {
   const popup=window.open("", "_blank", "popup,width=440,height=720");
-  if(!popup) return false;
+  if(!popup) return null;
   popup.opener=null;
+  popup.document.title="Checking customer receipt";
+  popup.document.body.textContent="Checking the current transaction before printing…";
+  return popup;
+}
+
+// Never use a cached screen projection for a printable receipt. The same-origin
+// authenticated BFF independently checks current access and receipt eligibility.
+export async function fetchCurrentCustomerReceipt(
+  companyId:string, branchId:string, reference:string, signal:AbortSignal,
+  request:typeof fetch=fetch,
+):Promise<CustomerReceipt|null> {
+  const params=new URLSearchParams({companyId,branchId,view:"purchase-lookup",receipt:reference});
+  const response=await request("/api/otyapoint/browser-views?"+params,{
+    method:"GET",credentials:"same-origin",cache:"no-store",signal,
+  });
+  if(!response.ok || signal.aborted) return null;
+  const {data}=await response.json();
+  if(signal.aborted || data?.receiptNumber!==reference || data.saleStatus!=="COMPLETED" ||
+    data.paymentState!=="CASH_RECORDED" || data.receiptStatus!=="ISSUED" ||
+    data.paymentMethod!=="CASH" || data.customerReceipt?.reference!==reference ||
+    data.customerReceipt?.total!==data.totalAmount) return null;
+  return data.customerReceipt;
+}
+
+export function printCustomerReceipt(popup:Window,receipt:CustomerReceipt):boolean {
+  if(popup.closed) return false;
   const doc=popup.document;
   doc.title="Otya customer receipt";
   const style=doc.createElement("style");
@@ -32,3 +58,4 @@ export function printCustomerReceipt(receipt:CustomerReceipt):boolean {
   const print=append(doc.body,"button","Print receipt");print.setAttribute("type","button");print.addEventListener("click",()=>popup.print());
   popup.focus();popup.print();return true;
 }
+

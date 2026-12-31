@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import RetailCheckout from "./retail-checkout";
-import { printCustomerReceipt, type CustomerReceipt } from "./customer-receipt-print";
+import { fetchCurrentCustomerReceipt, openReceiptPrintWindow, printCustomerReceipt, type CustomerReceipt } from "./customer-receipt-print";
 
 type Branch = { id: string; name: string };
 type Purchase = {
@@ -30,11 +30,53 @@ export default function PurchaseLookup({ companyId, branches, defaultBranch, can
   const branch = branches.some(b=>b.id===selected) ? selected : branches.find(b=>b.id===defaultBranch)?.id || (branches.length===1 ? branches[0].id : "");
   const [reference,setReference] = useState("");
   const [printMessage,setPrintMessage] = useState("");
+  const [printingQuery,setPrintingQuery] = useState<Query|null>(null);
+  const printAttempt=useRef<{controller:AbortController;popup:Window}|null>(null);
+  function cancelPrint() {
+    const attempt=printAttempt.current;
+    if(attempt){attempt.controller.abort();attempt.popup.close();printAttempt.current=null;}
+    setPrintingQuery(null);
+  }
   const [query,setQuery] = useState<Query|null>(null);
   const [result,setResult] = useState<{query:Query;purchase?:Purchase;recent?:Recent[];error?:string}|null>(null);
   const defaultQuery = useMemo<Query>(()=>({branch,receipt:"",revision:0}),[branch]);
   const active = view === "history" && branch ? (query?.branch===branch ? query : defaultQuery) : null;
   const visible = result?.query===active ? result : null;
+  const printing=printingQuery!==null && printingQuery===active;
+  useEffect(()=>()=>{
+    const attempt=printAttempt.current;
+    if(attempt){attempt.controller.abort();attempt.popup.close();printAttempt.current=null;}
+  },[active,companyId]);
+  async function printCurrentReceipt() {
+    if(!active?.receipt || printAttempt.current || !visible?.purchase?.customerReceipt) return;
+    setPrintMessage("");
+    let popup:Window|null;
+    try{popup=openReceiptPrintWindow();}catch{setPrintMessage("Receipt printing is unavailable.");return;}
+    if(!popup){setPrintMessage("Allow the receipt print window and try again.");return;}
+    const controller=new AbortController();
+    const attempt={controller,popup};
+    printAttempt.current=attempt;setPrintingQuery(active);
+    const timer=window.setTimeout(()=>controller.abort(),12000);
+    try {
+      const document=await fetchCurrentCustomerReceipt(companyId,active.branch,active.receipt,controller.signal);
+      if(printAttempt.current!==attempt) return;
+      if(!document || controller.signal.aborted) {
+        popup.close();
+        setResult(old=>old?.query===active&&old.purchase?{...old,purchase:{...old.purchase,customerReceipt:null}}:old);
+        setPrintMessage("Current receipt could not be verified. Find the transaction again before printing.");
+        return;
+      }
+      if(!printCustomerReceipt(popup,document)) setPrintMessage("Receipt print window closed. Try again.");
+    } catch {
+      if(printAttempt.current===attempt) {
+        popup.close();
+        setPrintMessage("Could not verify the current receipt. Try again.");
+      }
+    } finally {
+      window.clearTimeout(timer);
+      if(printAttempt.current===attempt){printAttempt.current=null;setPrintingQuery(null);}
+    }
+  }
   useEffect(()=>{
     if (!active) return;
     const controller = new AbortController();
@@ -58,13 +100,13 @@ export default function PurchaseLookup({ companyId, branches, defaultBranch, can
   },[active,companyId]);
   function lookup(receipt:string) {
     if(!branch) return;
-    setResult(null);
+    cancelPrint();setResult(null);
     setPrintMessage("");
     setQuery(old=>({branch,receipt:receipt.trim(),revision:(old?.revision||0)+1}));
   }
   function changeMode(next:"sale"|"history") {
     if(next===view || checkoutState.busy || (next==="history" && checkoutState.pending)) return;
-    setMode(next);setReference("");setQuery(null);setResult(null);setPrintMessage("");
+    cancelPrint();setMode(next);setReference("");setQuery(null);setResult(null);setPrintMessage("");
   }
   const p=visible?.purchase;
   return <section className="panel">
@@ -75,7 +117,7 @@ export default function PurchaseLookup({ companyId, branches, defaultBranch, can
     </div>}
     <div className="toolbar atlas-workspace-form">
       <div className="field"><label htmlFor="purchase-branch">Branch</label>
-      <select className="input" id="purchase-branch" value={branch} disabled={checkoutState.busy||checkoutState.pending} onChange={event=>{setSelected(event.target.value);setQuery(null);setResult(null);setReference("");setPrintMessage("");}}>
+      <select className="input" id="purchase-branch" value={branch} disabled={checkoutState.busy||checkoutState.pending} onChange={event=>{cancelPrint();setSelected(event.target.value);setQuery(null);setResult(null);setReference("");setPrintMessage("");}}>
         <option value="">Select branch</option>{branches.map(b=><option key={b.id} value={b.id}>{b.name}</option>)}
       </select></div>
     </div>
@@ -87,7 +129,7 @@ export default function PurchaseLookup({ companyId, branches, defaultBranch, can
     {checkoutState.pending && <p role="alert">An unresolved checkout is waiting. Return to New sale to recover it before recording another.</p>}
     <form className="toolbar atlas-workspace-form" onSubmit={event=>{event.preventDefault();if(reference.trim())lookup(reference);}}>
       <div className="field atlas-search-field"><label htmlFor="purchase-reference">Transaction reference</label>
-      <input className="input" id="purchase-reference" value={reference} onChange={event=>{setReference(event.target.value);if(active?.receipt){setQuery(null);setResult(null);setPrintMessage("");}}} maxLength={80} placeholder="OTY-…" /></div>
+      <input className="input" id="purchase-reference" value={reference} onChange={event=>{setReference(event.target.value);if(active?.receipt){cancelPrint();setQuery(null);setResult(null);setPrintMessage("");}}} maxLength={80} placeholder="OTY-…" /></div>
       <button className="button" type="submit" disabled={!branch||!reference.trim()}>Find transaction</button>
       <button className="button" type="button" disabled={!branch} onClick={()=>{setReference("");lookup("");}}>Recent transactions</button>
     </form>
@@ -107,9 +149,9 @@ export default function PurchaseLookup({ companyId, branches, defaultBranch, can
         {p.items.map((item,i)=><tr key={item.sku+":"+i}><td>{item.name}</td><td>{item.sku}</td><td>{item.quantity}</td><td>{money(item.unitPrice)}</td><td>{money(item.total)}</td></tr>)}
       </tbody></table></div>
       {p.customerReceipt && <div>
-        <button className="button" type="button" onClick={()=>{setPrintMessage("");try{if(!printCustomerReceipt(p.customerReceipt!))setPrintMessage("Allow the receipt print window and try again.");}catch{setPrintMessage("Receipt printing is unavailable. Try again.");}}}>Print customer receipt</button>
-        {printMessage&&<p role="alert">{printMessage}</p>}
+        <button className="button" type="button" disabled={printing} onClick={()=>void printCurrentReceipt()}>{printing?"Checking receipt…":"Print customer receipt"}</button>
       </div>}
+      {printMessage&&<p role="alert">{printMessage}</p>}
       {!p.customerReceipt&&<p>Customer print is unavailable until the issued cash receipt and supporting records agree.</p>}
       <p>Goods collection and bank settlement are not established by this lookup. Never use a customer PIN, SMS or screenshot to mark an electronic payment received.</p>
     </article>}

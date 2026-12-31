@@ -49,6 +49,11 @@ jobs:
           trap 'rm -rf "$runner"' EXIT
           flutter create --no-pub --project-name=opoint --org=com.otya --platforms=android "$runner/project"
           cp -a "$runner/project/android" ./android
+          # Install the reviewed native print bridge into the generated package.
+          activity=android/app/src/main/kotlin/com/otya/opoint/MainActivity.kt
+          test -f "$activity"
+          grep -Fq 'package com.otya.opoint' "$activity"
+          cp platform/android/MainActivity.kt "$activity"
           # Brand the generated launcher without changing the application ID.
           manifest=android/app/src/main/AndroidManifest.xml
           grep -Fq 'android:label="opoint"' "$manifest"

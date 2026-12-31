@@ -1,11 +1,13 @@
 import 'dart:convert';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:opoint_client/features/workspace/data/atlas_staff_api.dart';
+import 'package:opoint_client/features/workspace/data/receipt_printing.dart';
 import 'package:opoint_client/features/workspace/domain/workspace_section.dart';
 import 'package:opoint_client/features/workspace/presentation/workspace_shell.dart';
 import 'package:opoint_client/features/workspace/presentation/staff_operations_panel.dart';
@@ -65,6 +67,11 @@ void main() {
     expect(preview?.containsKey('customerPhone'), false);
     final items = preview?['items'] as List<Map<String, dynamic>>;
     expect(items.single.containsKey('customerPhone'), false);
+    final paper = ReceiptPrinting.printableText(preview!);
+    expect(paper, contains('2026-12-31 11:00 EAT'));
+    expect(paper, contains('TOTAL: UGX 5000'));
+    expect(paper, isNot(contains('must-not-be-projected')));
+    expect(paper, isNot(contains('customerPhone')));
     expect(
       AtlasStaffApi.receiptPreview({...record, 'receiptStatus': 'VOIDED'}),
       isNull,
@@ -85,6 +92,124 @@ void main() {
       }),
       isNull,
     );
+  });
+
+  testWidgets('printing requires a fresh issued receipt and never posts a sale', (
+    tester,
+  ) async {
+    FlutterSecureStorage.setMockInitialValues({});
+    var lookups = 0;
+    var prints = 0;
+    var voided = false;
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(ReceiptPrinting.channel, (call) async {
+      prints++;
+      expect(call.method, 'printCustomerReceipt');
+      expect(call.arguments, contains('TOTAL: UGX 5000'));
+      expect(call.arguments, isNot(contains('private-phone')));
+      return null;
+    });
+    addTearDown(() {
+      messenger.setMockMethodCallHandler(ReceiptPrinting.channel, null);
+    });
+    final line = {
+      'name': 'Cable <test>',
+      'quantity': 2,
+      'unitPrice': 2500,
+      'discount': 0,
+      'total': 5000,
+    };
+    final api = AtlasStaffApi(
+      client: MockClient((request) async {
+        expect(request.method, 'GET');
+        final path = request.url.path;
+        if (path == '/v1/atlas/retail/purchase-lookup') lookups++;
+        final data = switch (path) {
+          '/v1/atlas/branches' => {
+            'data': [
+              {'id': 'branch-a', 'name': 'Main'},
+            ],
+          },
+          '/v1/atlas/products' => {'data': []},
+          '/v1/atlas/capabilities' => {'reviewedCashCheckout': false},
+          '/v1/atlas/sales' => {
+            'data': [
+              {
+                'receipt_number': 'TX-123',
+                'total_amount': 5000,
+                'status': 'COMPLETED',
+              },
+            ],
+          },
+          '/v1/atlas/retail/purchase-lookup' => {
+            'data': {
+              'receiptNumber': 'TX-123',
+              'currency': 'UGX',
+              'totalAmount': 5000,
+              'saleStatus': 'COMPLETED',
+              'paymentState': 'CASH_RECORDED',
+              'receiptStatus': voided ? 'VOIDED' : 'ISSUED',
+              'paymentMethod': 'CASH',
+              'branchName': 'Main',
+              'items': [line],
+              'customerReceipt': {
+                'reference': 'TX-123',
+                'companyName': 'Example shop',
+                'branchName': 'Main',
+                'issuedAt': '2026-12-31 08:00:00',
+                'currency': 'UGX',
+                'paymentMethod': 'CASH',
+                'subtotal': 5000,
+                'discount': 0,
+                'tax': 0,
+                'total': 5000,
+                'items': [line],
+                'customerPhone': 'private-phone',
+              },
+            },
+          },
+          _ => throw StateError('Unexpected route'),
+        };
+        return http.Response(jsonEncode(data), 200);
+      }),
+      apiBase: 'https://gateway.example/v1',
+      accessToken: () async => 'test',
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: StaffOperationsPanel(
+              api: api,
+              companyId: 'company-a',
+              identitySubject: 'staff-a',
+              role: 'CASHIER',
+              retail: true,
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Print customer receipt'), findsNothing);
+    await tester.tap(find.text('Transactions'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('TX-123'));
+    await tester.pumpAndSettle();
+    final button = find.text('Print customer receipt');
+    await tester.ensureVisible(button);
+    await tester.tap(button);
+    await tester.pumpAndSettle();
+    expect(lookups, 2);
+    expect(prints, 1);
+    voided = true;
+    await tester.ensureVisible(button);
+    await tester.tap(button);
+    await tester.pumpAndSettle();
+    expect(lookups, 3);
+    expect(prints, 1);
+    expect(button, findsNothing);
   });
 
   testWidgets('transaction details are loaded only in sales history', (

@@ -2,10 +2,12 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../data/atlas_staff_api.dart';
+import '../data/receipt_printing.dart';
 
 class StaffOperationsPanel extends StatefulWidget {
   const StaffOperationsPanel({
@@ -496,6 +498,35 @@ class _StaffOperationsPanelState extends State<StaffOperationsPanel> {
     revealTransactionDetails();
   }
 
+  Future<void> printReceipt() async {
+    final reference = str(receipt?['ref']);
+    final scope = str(receipt?['branch']);
+    if (!AtlasStaffApi.validId(reference) || !AtlasStaffApi.validId(scope)) {
+      return;
+    }
+    // Remove the previously printable projection before fetching current status.
+    // A failed/voided/refunded lookup must never print a cached document.
+    receipt?.remove('document');
+    await lookup(reference, receiptBranch: scope);
+    if (!mounted) return;
+    final document = receipt?['document'];
+    if (document is! Map<String, dynamic>) {
+      message = 'This transaction does not have a printable customer receipt.';
+      return;
+    }
+    try {
+      await ReceiptPrinting.open(document);
+      if (mounted) {
+        message = 'Print dialog opened. Select a printer and check the output.';
+      }
+    } catch (_) {
+      if (mounted) {
+        message =
+            'Printing is unavailable or a print dialog is already open. The sale is unchanged.';
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final blocked = busy || pending != null;
@@ -647,6 +678,13 @@ class _StaffOperationsPanelState extends State<StaffOperationsPanel> {
                       style: const TextStyle(fontWeight: FontWeight.bold),
                     ),
                     const Text('Customer copy, not a tax invoice.'),
+                    if (!kIsWeb &&
+                        defaultTargetPlatform == TargetPlatform.android)
+                      OutlinedButton.icon(
+                        onPressed: blocked ? null : () => run(printReceipt),
+                        icon: const Icon(Icons.print_outlined),
+                        label: const Text('Print customer receipt'),
+                      ),
                   ],
                 ],
               ),
