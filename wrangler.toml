@@ -15,8 +15,6 @@ PROVIDER_EXECUTION_ENABLED = "false"
 AI_ENABLED = "false"
 PHONE_VERIFICATION_ENABLED = "false"
 ACCOUNT_EVENT_EMAIL_ENABLED = "false"
-# One-time initialization is limited to the explicitly verified owner subject.
-# Unbind this secret after successful initialization; the API permanently refuses a second company.
 
 [observability]
 enabled = true
@@ -53,10 +51,9 @@ binding = "OPOINT_PHONE_SERVICE_TOKEN"
 store_id = "a1df6b906c6e4c1da6e7687330ea0f9c"
 secret_name = "OPOINT_PHONE_SERVICE_TOKEN"
 
-[[secrets_store_secrets]]
-binding = "OTYAPOINT_BOOTSTRAP_OWNER_ID"
-store_id = "a1df6b906c6e4c1da6e7687330ea0f9c"
-secret_name = "ATLAS_INITIAL_OWNER_SUBJECT"
+# The single production owner has been initialized. Do not bind the
+# first-owner allowlist during routine deployments; restore only through
+# an explicitly authorized empty-installation recovery procedure.
 
 [triggers]
 crons = ["*/5 * * * *"]
