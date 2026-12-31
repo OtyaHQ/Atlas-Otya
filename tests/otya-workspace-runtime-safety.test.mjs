@@ -471,3 +471,18 @@ test("cash checkout confines quotes, drawers, consent and recovery to private ex
   assert.equal(browserRequests.at(-1).headers.get("idempotency-key"),key);
   malformed=true;assert.equal((await retailCheckout(req(sale))).status,503);
 });
+
+test("overview shows primary tasks without exposing secondary navigation as home actions", async () => {
+  const {workspaceDestinations,workspaceHomeActions,resolveWorkspaceSection}=await import("../app/workspace/workspace-navigation.ts");
+  const owner=workspaceDestinations({active:true,manage:true,finance:true,setup:true});
+  const home=workspaceHomeActions(owner);
+  assert.deepEqual(home.map(x=>x.id),["purchases","catalog","finance","staff"]);
+  assert.ok(home.every(x=>!x.label.toLowerCase().includes("receipt")));
+  for(const id of ["duties","invitations","activation"]){
+    assert.equal(home.some(x=>x.id===id),false);
+    assert.equal(resolveWorkspaceSection("#workspace-"+id,owner),id);
+  }
+  const cashier=workspaceDestinations({active:true,manage:false,finance:false,setup:false});
+  assert.deepEqual(workspaceHomeActions(cashier).map(x=>x.id),["purchases","catalog"]);
+  assert.equal(resolveWorkspaceSection("#workspace-finance",cashier),"overview");
+});

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import RetailCheckout from "./retail-checkout";
 import { printCustomerReceipt, type CustomerReceipt } from "./customer-receipt-print";
 
@@ -23,13 +23,17 @@ const states:Record<string,string> = {
 };
 
 export default function PurchaseLookup({ companyId, branches, defaultBranch, canCheckout=false }: { companyId:string; branches:Branch[]; defaultBranch?:string|null; canCheckout?:boolean }) {
+  const [mode,setMode] = useState<"sale"|"history">(canCheckout?"sale":"history");
+  const view = canCheckout ? mode : "history";
+  const [checkoutState,setCheckoutState] = useState({busy:false,pending:false});
   const [selected,setSelected] = useState("");
   const branch = branches.some(b=>b.id===selected) ? selected : branches.find(b=>b.id===defaultBranch)?.id || (branches.length===1 ? branches[0].id : "");
   const [reference,setReference] = useState("");
   const [printMessage,setPrintMessage] = useState("");
   const [query,setQuery] = useState<Query|null>(null);
   const [result,setResult] = useState<{query:Query;purchase?:Purchase;recent?:Recent[];error?:string}|null>(null);
-  const active = query?.branch===branch ? query : null;
+  const defaultQuery = useMemo<Query>(()=>({branch,receipt:"",revision:0}),[branch]);
+  const active = view === "history" && branch ? (query?.branch===branch ? query : defaultQuery) : null;
   const visible = result?.query===active ? result : null;
   useEffect(()=>{
     if (!active) return;
@@ -58,27 +62,39 @@ export default function PurchaseLookup({ companyId, branches, defaultBranch, can
     setPrintMessage("");
     setQuery(old=>({branch,receipt:receipt.trim(),revision:(old?.revision||0)+1}));
   }
+  function changeMode(next:"sale"|"history") {
+    if(next===view || checkoutState.busy || (next==="history" && checkoutState.pending)) return;
+    setMode(next);setReference("");setQuery(null);setResult(null);setPrintMessage("");
+  }
   const p=visible?.purchase;
   return <section className="panel">
-    <div className="panel-head"><div><h2>Purchase verification</h2><p>Check Otya sale and payment records directly, not customer screenshots.</p></div></div>
-    <form className="toolbar atlas-workspace-form" onSubmit={event=>{event.preventDefault();if(reference.trim())lookup(reference);}}>
+    <div className="panel-head"><div><h2>{view==="sale"?"New sale":"Transactions"}</h2><p>{view==="sale"?"Choose a branch and record a reviewed cash sale.":"Review sales and open a transaction to verify or print its receipt."}</p></div></div>
+    {canCheckout && <div className="atlas-sales-switch" role="group" aria-label="Sales workspace">
+      <button type="button" aria-pressed={view==="sale"} disabled={checkoutState.busy} onClick={()=>changeMode("sale")}>New sale</button>
+      <button type="button" aria-pressed={view==="history"} disabled={checkoutState.busy||checkoutState.pending} onClick={()=>changeMode("history")}>Transactions</button>
+    </div>}
+    <div className="toolbar atlas-workspace-form">
       <div className="field"><label htmlFor="purchase-branch">Branch</label>
-      <select className="input" id="purchase-branch" value={branch} onChange={event=>{setSelected(event.target.value);setQuery(null);setResult(null);setReference("");}}>
+      <select className="input" id="purchase-branch" value={branch} disabled={checkoutState.busy||checkoutState.pending} onChange={event=>{setSelected(event.target.value);setQuery(null);setResult(null);setReference("");setPrintMessage("");}}>
         <option value="">Select branch</option>{branches.map(b=><option key={b.id} value={b.id}>{b.name}</option>)}
       </select></div>
-      <div className="field atlas-search-field"><label htmlFor="purchase-reference">Receipt reference</label>
-      <input className="input" id="purchase-reference" value={reference} onChange={event=>{setReference(event.target.value);setQuery(null);setResult(null);}} maxLength={80} placeholder="OTY-…" /></div>
-      <button className="button" type="submit" disabled={!branch||!reference.trim()}>Verify purchase</button>
-      <button className="button" type="button" disabled={!branch} onClick={()=>{setReference("");lookup("");}}>Recent sales</button>
-    </form>
-    {canCheckout&&branch&&<RetailCheckout key={companyId+":"+branch} companyId={companyId} branchId={branch} onIssued={(receipt,issuedBranch)=>{
+    </div>
+    {canCheckout&&branch&&<div hidden={view!=="sale"} className="atlas-checkout-pane"><RetailCheckout key={companyId+":"+branch} companyId={companyId} branchId={branch} onStateChange={setCheckoutState} onIssued={(receipt,issuedBranch)=>{
       if(issuedBranch!==branch) {setSelected(issuedBranch);setQuery(null);setResult(null);}
-      setReference(receipt);setPrintMessage("");setQuery(old=>({branch:issuedBranch,receipt,revision:(old?.revision||0)+1}));
-    }}/>}
+      setMode("history");setReference(receipt);setPrintMessage("");setQuery(old=>({branch:issuedBranch,receipt,revision:(old?.revision||0)+1}));
+    }}/></div>}
+    {view==="history" && <>
+    {checkoutState.pending && <p role="alert">An unresolved checkout is waiting. Return to New sale to recover it before recording another.</p>}
+    <form className="toolbar atlas-workspace-form" onSubmit={event=>{event.preventDefault();if(reference.trim())lookup(reference);}}>
+      <div className="field atlas-search-field"><label htmlFor="purchase-reference">Transaction reference</label>
+      <input className="input" id="purchase-reference" value={reference} onChange={event=>{setReference(event.target.value);if(active?.receipt){setQuery(null);setResult(null);setPrintMessage("");}}} maxLength={80} placeholder="OTY-…" /></div>
+      <button className="button" type="submit" disabled={!branch||!reference.trim()}>Find transaction</button>
+      <button className="button" type="button" disabled={!branch} onClick={()=>{setReference("");lookup("");}}>Recent transactions</button>
+    </form>
     {active&&!visible&&<p role="status">Checking current records…</p>}
     {visible?.error&&<p role="alert">{visible.error}</p>}
-    {visible?.recent&&<div><p>{visible.recent.length ? "Select a recent receipt to verify its payment." : "No recent sales in this branch."}</p>
-      <div className="table-wrap" tabIndex={0} role="region" aria-label="Recent sales"><table><thead><tr><th>Receipt</th><th>Recorded at</th><th>Sale status</th><th>Total</th></tr></thead><tbody>
+    {visible?.recent&&<div><p>{visible.recent.length ? "Select a transaction to review its sale and payment details." : "No recent sales in this branch."}</p>
+      <div className="table-wrap" tabIndex={0} role="region" aria-label="Recent transactions"><table><thead><tr><th>Transaction</th><th>Recorded at</th><th>Sale status</th><th>Total</th></tr></thead><tbody>
       {visible.recent.map(r=><tr key={r.receiptNumber}><td><button className="button" onClick={()=>{setReference(r.receiptNumber);lookup(r.receiptNumber);}}>{r.receiptNumber}</button></td><td>{r.createdAt}</td><td>{r.saleStatus}</td><td>{money(r.totalAmount)}</td></tr>)}
       </tbody></table></div></div>}
     {p&&<article>
@@ -97,6 +113,7 @@ export default function PurchaseLookup({ companyId, branches, defaultBranch, can
       {!p.customerReceipt&&<p>Customer print is unavailable until the issued cash receipt and supporting records agree.</p>}
       <p>Goods collection and bank settlement are not established by this lookup. Never use a customer PIN, SMS or screenshot to mark an electronic payment received.</p>
     </article>}
+    </>}
   </section>;
 }
 

@@ -176,6 +176,20 @@ List<WorkspaceSection> staffSections(String role) {
   ];
 }
 
+// Main screen shows daily work only. Full role-filtered navigation keeps
+// administration, reports and account settings accessible when needed.
+List<WorkspaceSection> staffHomeSections(List<WorkspaceSection> sections) {
+  return sections
+      .where(
+        (section) => const [
+          WorkspaceSection.retail,
+          WorkspaceSection.inventory,
+          WorkspaceSection.mobileMoney,
+        ].contains(section),
+      )
+      .toList();
+}
+
 class _StaffHomeTiles extends StatelessWidget {
   const _StaffHomeTiles({required this.sections, required this.onSelected});
   final List<WorkspaceSection> sections;
@@ -191,9 +205,7 @@ class _StaffHomeTiles extends StatelessWidget {
           spacing: 12,
           runSpacing: 12,
           children: [
-            for (final s in sections.where(
-              (s) => s != WorkspaceSection.overview,
-            ))
+            for (final s in staffHomeSections(sections))
               SizedBox(
                 width: width,
                 child: Card(
@@ -221,14 +233,12 @@ class _StaffHomeTiles extends StatelessWidget {
                           const SizedBox(height: 4),
                           Text(
                             s == WorkspaceSection.retail
-                                ? 'Sales and receipts'
+                                ? 'Start a sale'
                                 : s == WorkspaceSection.inventory
                                 ? 'Stock records'
                                 : s == WorkspaceSection.mobileMoney
                                 ? 'Agency records'
-                                : s == WorkspaceSection.settings
-                                ? 'Account access'
-                                : 'Atlas Web management',
+                                : 'Stock records',
                             style: theme.textTheme.bodySmall,
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
@@ -525,11 +535,9 @@ class _WorkspaceContent extends StatelessWidget {
               ),
               const SizedBox(height: 26),
               if (section == WorkspaceSection.overview) ...[
-                _AccessBoundaryCard(section: section, companyName: companyName),
-                const SizedBox(height: 18),
                 _StaffHomeTiles(sections: sections, onSelected: onSelected),
                 const SizedBox(height: 18),
-                const _WorkspacePrinciples(),
+                _AccessBoundaryCard(section: section, companyName: companyName),
               ] else if ([
                     WorkspaceSection.retail,
                     WorkspaceSection.inventory,
@@ -562,6 +570,10 @@ class _WorkspaceContent extends StatelessWidget {
                 _OpointPhoneVerificationCard(
                   companyId: companyId,
                   repository: authRepository,
+                ),
+                const ExpansionTile(
+                  title: Text('How Atlas protects your work'),
+                  children: [_WorkspacePrinciples()],
                 ),
               ],
               const SizedBox(height: 32),

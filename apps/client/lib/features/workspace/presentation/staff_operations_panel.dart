@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 
@@ -36,12 +37,15 @@ class _StaffOperationsPanelState extends State<StaffOperationsPanel> {
       linkAvailable = false,
       link = false,
       received = false;
+  bool history = false;
+  bool historyLoaded = false;
   String message = '';
   List<Map<String, dynamic>> branches = [],
       products = [],
       drawers = [],
       records = [];
   final cart = <String, int>{};
+  final transactionDetailsKey = GlobalKey();
   Map<String, dynamic>? quote, pending, attempt, receipt;
   String get storageKey => 'atlas_pending_cash_v1_${widget.companyId}';
   bool get privileged => ['OWNER', 'ADMIN'].contains(widget.role);
@@ -143,6 +147,7 @@ class _StaffOperationsPanelState extends State<StaffOperationsPanel> {
     products = [];
     drawers = [];
     records = [];
+    historyLoaded = false;
     checkout = false;
     linkAvailable = false;
     link = false;
@@ -166,15 +171,16 @@ class _StaffOperationsPanelState extends State<StaffOperationsPanel> {
           .toList();
       return;
     }
+    if (history) {
+      await loadTransactions();
+      return;
+    }
     final catalog = AtlasStaffApi.rows(
       await call(
         AtlasStaffOperation.products,
         branchId: scope,
         q: search.text.trim(),
       ),
-    );
-    final recent = AtlasStaffApi.rows(
-      await call(AtlasStaffOperation.sales, branchId: scope),
     );
     if (!mounted || scope != branch) return;
     products = catalog
@@ -192,20 +198,6 @@ class _StaffOperationsPanelState extends State<StaffOperationsPanel> {
             'name': r['name'],
             'sku': r['sku'],
             'amount': r['selling_amount'],
-          },
-        )
-        .toList();
-    records = recent
-        .where(
-          (r) =>
-              AtlasStaffApi.validId(r['receipt_number']) &&
-              AtlasStaffApi.ugx(r['total_amount']),
-        )
-        .map(
-          (r) => {
-            'ref': r['receipt_number'],
-            'amount': r['total_amount'],
-            'status': r['status'],
           },
         )
         .toList();
@@ -231,6 +223,44 @@ class _StaffOperationsPanelState extends State<StaffOperationsPanel> {
         .map((r) => {'id': r['id'], 'name': r['cash_account_name']})
         .toList();
     if (drawers.length == 1) drawer = drawers.first['id'] as String;
+  }
+
+  Future<void> loadTransactions() async {
+    final scope = branch;
+    if (scope == null) return;
+    receipt = null;
+    records = [];
+    historyLoaded = false;
+    final recent = AtlasStaffApi.rows(
+      await call(AtlasStaffOperation.sales, branchId: scope),
+    );
+    if (!mounted || scope != branch || !history) return;
+    records = recent
+        .where(
+          (r) =>
+              AtlasStaffApi.validId(r['receipt_number']) &&
+              AtlasStaffApi.ugx(r['total_amount']),
+        )
+        .map(
+          (r) => {
+            'ref': r['receipt_number'],
+            'amount': r['total_amount'],
+            'status': r['status'],
+          },
+        )
+        .toList();
+    historyLoaded = true;
+  }
+
+  Future<void> switchHistory(bool value) async {
+    if (history == value || pending != null) return;
+    history = value;
+    receipt = null;
+    if (value) {
+      await loadTransactions();
+    } else {
+      await load();
+    }
   }
 
   List<Map<String, dynamic>> lines() => cart.entries
@@ -382,9 +412,11 @@ class _StaffOperationsPanelState extends State<StaffOperationsPanel> {
         'ref': data['receiptNumber'],
         'amount': data['totalAmount'],
         'status': data['status'],
+        'branch': marker['branch'],
       };
       message =
-          'Receipt located. Verify its current record before releasing goods.';
+          'Recorded transaction located. Verify its current record before releasing goods.';
+      revealTransactionDetails();
     } on AtlasStaffFailure catch (e) {
       if (!mounted) return;
       if (isNew && e.code == 'retail_total_changed' && e.status == 409) {
@@ -402,11 +434,29 @@ class _StaffOperationsPanelState extends State<StaffOperationsPanel> {
     }
   }
 
-  Future<void> lookup(String reference) async {
+  void revealTransactionDetails() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final detailContext = transactionDetailsKey.currentContext;
+      if (mounted && detailContext != null) {
+        unawaited(
+          Scrollable.ensureVisible(
+            detailContext,
+            duration: const Duration(milliseconds: 180),
+          ),
+        );
+      }
+    });
+  }
+
+  Future<void> lookup(String reference, {String? receiptBranch}) async {
+    final scope = receiptBranch ?? branch;
+    if (receipt?['ref'] != reference || receipt?['branch'] != scope) {
+      receipt = null;
+    }
     final data = AtlasStaffApi.object(
       await call(
         AtlasStaffOperation.purchaseLookup,
-        branchId: branch,
+        branchId: scope,
         ref: reference,
       ),
     );
@@ -422,7 +472,9 @@ class _StaffOperationsPanelState extends State<StaffOperationsPanel> {
       'amount': data['totalAmount'],
       'status': data['saleStatus'],
       'payment': data['paymentState'],
+      'branch': scope,
     };
+    revealTransactionDetails();
   }
 
   @override
@@ -466,6 +518,26 @@ class _StaffOperationsPanelState extends State<StaffOperationsPanel> {
               ),
             ),
           ),
+        if (widget.retail)
+          Wrap(
+            spacing: 8,
+            children: [
+              ChoiceChip(
+                label: const Text('New sale'),
+                selected: !history,
+                onSelected: blocked
+                    ? null
+                    : (_) => run(() => switchHistory(false)),
+              ),
+              ChoiceChip(
+                label: const Text('Transactions'),
+                selected: history,
+                onSelected: blocked
+                    ? null
+                    : (_) => run(() => switchHistory(true)),
+              ),
+            ],
+          ),
         DropdownButtonFormField<String>(
           key: ValueKey(branch),
           initialValue: branch,
@@ -488,8 +560,48 @@ class _StaffOperationsPanelState extends State<StaffOperationsPanel> {
                 }),
         ),
         const SizedBox(height: 12),
+        if (widget.retail && receipt != null)
+          Card(
+            key: transactionDetailsKey,
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Transaction details',
+                    style: TextStyle(fontWeight: FontWeight.bold),
+                  ),
+                  SelectableText(str(receipt!['ref'])),
+                  Text(
+                    '${amount(receipt!['amount'])} · ${str(receipt!['status'])}',
+                  ),
+                  if (receipt!['payment'] != null)
+                    Text(
+                      switch (receipt!['payment']) {
+                        'CASH_RECORDED' => 'Cash recorded; reconcile with drawer.',
+                        'ELECTRONIC_REVIEW' => 'Electronic payment requires review.',
+                        'REVERSAL_REVIEW' => 'Reversal or refund requires review.',
+                        _ => 'Supporting records require review.',
+                      },
+                    )
+                  else
+                    OutlinedButton(
+                      onPressed: busy
+                          ? null
+                          : () {
+                              final reference = str(receipt!['ref']);
+                              final scope = str(receipt!['branch']);
+                              run(() => lookup(reference, receiptBranch: scope));
+                            },
+                      child: const Text('Verify transaction'),
+                    ),
+                ],
+              ),
+            ),
+          ),
         if (branch != null) ...[
-          if (widget.retail)
+          if (widget.retail && !history)
             TextField(
               controller: search,
               enabled: !blocked,
@@ -499,12 +611,18 @@ class _StaffOperationsPanelState extends State<StaffOperationsPanel> {
               ),
             ),
           OutlinedButton(
-            onPressed: blocked ? null : () => run(load),
+            onPressed: blocked
+                ? null
+                : () => run(history ? loadTransactions : load),
             child: Text(
-              widget.retail ? 'Refresh products and sales' : 'Refresh stock',
+              widget.retail
+                  ? history
+                        ? 'Refresh transactions'
+                        : 'Refresh products'
+                  : 'Refresh stock',
             ),
           ),
-          if (widget.retail) ...[
+          if (widget.retail && !history) ...[
             if (products.isEmpty && !busy)
               const Text('No matching active products returned.'),
             if (products.isNotEmpty)
@@ -686,31 +804,17 @@ class _StaffOperationsPanelState extends State<StaffOperationsPanel> {
                 ),
               ],
             ],
-            if (receipt != null)
-              Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      SelectableText(str(receipt!['ref'])),
-                      Text(
-                        '${amount(receipt!['amount'])} · ${str(receipt!['status'])}',
-                      ),
-                      if (receipt!['payment'] != null)
-                        Text(str(receipt!['payment'])),
-                    ],
-                  ),
-                ),
-              ),
-            const SizedBox(height: 12),
-            Text('Recent sales', style: Theme.of(context).textTheme.titleLarge),
-            if (records.isEmpty && !busy)
-              const Text('No recent sales returned.'),
+          ] else if (widget.retail && history) ...[
+            if (historyLoaded && records.isEmpty && !busy)
+              const Text('No recent transactions returned.'),
+            if (!historyLoaded && !busy)
+              const Text('Refresh to load transaction history.'),
             for (final r in records)
               ListTile(
+                leading: const Icon(Icons.point_of_sale_outlined),
                 title: Text(str(r['ref'])),
                 subtitle: Text('${amount(r['amount'])} · ${str(r['status'])}'),
+                trailing: const Icon(Icons.chevron_right),
                 onTap: busy ? null : () => run(() => lookup(str(r['ref']))),
               ),
           ] else ...[

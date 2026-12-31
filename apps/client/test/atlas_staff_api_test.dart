@@ -1,11 +1,14 @@
 import 'dart:convert';
 
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:opoint_client/features/workspace/data/atlas_staff_api.dart';
 import 'package:opoint_client/features/workspace/domain/workspace_section.dart';
 import 'package:opoint_client/features/workspace/presentation/workspace_shell.dart';
+import 'package:opoint_client/features/workspace/presentation/staff_operations_panel.dart';
 
 void main() {
   test('staff operations are role-focused, not provider apps', () {
@@ -13,6 +16,85 @@ void main() {
     expect(staffSections('CASHIER'), isNot(contains(WorkspaceSection.people)));
     expect(staffSections('AGENT'), contains(WorkspaceSection.mobileMoney));
     expect(staffSections('AGENT'), isNot(contains(WorkspaceSection.retail)));
+    final owner = staffSections('OWNER');
+    expect(owner, contains(WorkspaceSection.people));
+    expect(staffHomeSections(owner), isNot(contains(WorkspaceSection.people)));
+    expect(staffHomeSections(owner), isNot(contains(WorkspaceSection.settings)));
+    expect(staffHomeSections(owner), contains(WorkspaceSection.retail));
+  });
+
+  testWidgets('transaction details are loaded only in sales history', (
+    tester,
+  ) async {
+    FlutterSecureStorage.setMockInitialValues({});
+    final visited = <String>[];
+    final api = AtlasStaffApi(
+      client: MockClient((request) async {
+        final path = request.url.path;
+        visited.add(path);
+        expect(request.method, 'GET');
+        final data = switch (path) {
+          '/v1/atlas/branches' => {
+            'data': [
+              {'id': 'branch-a', 'name': 'Main'},
+            ],
+          },
+          '/v1/atlas/products' => {'data': []},
+          '/v1/atlas/capabilities' => {'reviewedCashCheckout': false},
+          '/v1/atlas/sales' => {
+            'data': [
+              {
+                'receipt_number': 'TX-123',
+                'total_amount': 5000,
+                'status': 'COMPLETED',
+              },
+            ],
+          },
+          '/v1/atlas/retail/purchase-lookup' => {
+            'data': {
+              'receiptNumber': 'TX-123',
+              'currency': 'UGX',
+              'totalAmount': 5000,
+              'saleStatus': 'COMPLETED',
+              'paymentState': 'CASH_RECORDED',
+            },
+          },
+          _ => throw StateError('Unexpected route'),
+        };
+        return http.Response(jsonEncode(data), 200);
+      }),
+      apiBase: 'https://gateway.example/v1',
+      accessToken: () async => 'test',
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: StaffOperationsPanel(
+              api: api,
+              companyId: 'company-a',
+              identitySubject: 'staff-a',
+              role: 'CASHIER',
+              retail: true,
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(visited, isNot(contains('/v1/atlas/sales')));
+    expect(find.text('Transaction details'), findsNothing);
+    expect(find.text('TX-123'), findsNothing);
+    await tester.tap(find.text('Transactions'));
+    await tester.pumpAndSettle();
+    expect(visited, contains('/v1/atlas/sales'));
+    expect(find.text('TX-123'), findsOneWidget);
+    expect(find.text('Transaction details'), findsNothing);
+    await tester.tap(find.text('TX-123'));
+    await tester.pumpAndSettle();
+    expect(visited, contains('/v1/atlas/retail/purchase-lookup'));
+    expect(find.text('Transaction details'), findsOneWidget);
+    expect(find.text('Cash recorded; reconcile with drawer.'), findsOneWidget);
   });
 
   test(

@@ -24,7 +24,7 @@ function parseOutcome(value:unknown):Outcome{
   return row;
 }
 
-export default function RetailCheckout({companyId,branchId,onIssued}:{companyId:string;branchId:string;onIssued:(receipt:string,branch:string)=>void}){
+export default function RetailCheckout({companyId,branchId,onIssued,onStateChange}:{companyId:string;branchId:string;onIssued:(receipt:string,branch:string)=>void;onStateChange?:(state:{busy:boolean;pending:boolean})=>void}){
   const storageKey="atlas.pending.cash.v1."+companyId;
   const [ready,setReady]=useState(false);
   const [pending,setPending]=useState<Marker|null>(null);
@@ -52,6 +52,7 @@ export default function RetailCheckout({companyId,branchId,onIssued}:{companyId:
     window.addEventListener("storage",storage);
     return()=>window.removeEventListener("storage",storage);
   },[storageKey]);
+  useEffect(()=>{onStateChange?.({busy,pending:!!pending});},[busy,pending,onStateChange]);
   useEffect(()=>{
     if(!pending&&!busy)return;
     const warn=(event:BeforeUnloadEvent)=>{event.preventDefault();event.returnValue="";};
@@ -112,7 +113,7 @@ export default function RetailCheckout({companyId,branchId,onIssued}:{companyId:
       const result=parseOutcome(b.data);
       localStorage.removeItem(storageKey);setPending(null);retry.current=null;setOutcome(result);setQuote(null);setReceived(false);setItems([]);setPhone("");setLink(false);
       onIssued(result.receiptNumber,marker.branchId);
-      setMessage("Record located. Verify the receipt and its current status below before printing.");
+      setMessage("Record located. Open the recorded transaction and verify the current status before printing.");
     });}catch{setMessage("The result could not be confirmed. Do not collect or record the payment again. Check the existing checkout.");}
     finally{inFlight.current=false;setBusy(false);}
   }
