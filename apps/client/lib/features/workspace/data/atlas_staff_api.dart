@@ -173,6 +173,119 @@ class AtlasStaffApi {
     return data;
   }
 
+  static Map<String, dynamic>? receiptPreview(Map<String, dynamic> record) {
+    final doc = record['customerReceipt'];
+    if (doc is! Map<String, dynamic> ||
+        record['saleStatus'] != 'COMPLETED' ||
+        record['paymentState'] != 'CASH_RECORDED' ||
+        record['receiptStatus'] != 'ISSUED' ||
+        record['paymentMethod'] != 'CASH' ||
+        doc['reference'] != record['receiptNumber'] ||
+        !validId(doc['reference']) ||
+        doc['currency'] != 'UGX' ||
+        doc['paymentMethod'] != 'CASH' ||
+        doc['branchName'] != record['branchName'] ||
+        !_receiptText(doc['branchName'], 160) ||
+        !_receiptText(doc['companyName'], 160) ||
+        !_receiptText(doc['issuedAt'], 35)) {
+      return null;
+    }
+    final issued = doc['issuedAt'] as String;
+    if (!RegExp(
+          r'^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z?$',
+        ).hasMatch(issued) ||
+        DateTime.tryParse(issued) == null) {
+      return null;
+    }
+    final subtotal = doc['subtotal'];
+    final discount = doc['discount'];
+    final tax = doc['tax'];
+    final total = doc['total'];
+    final raw = doc['items'];
+    final transactionItems = record['items'];
+    if (subtotal is! int ||
+        discount is! int ||
+        tax is! int ||
+        total is! int ||
+        ![subtotal, discount, tax, total].every(ugx) ||
+        total <= 0 ||
+        total != record['totalAmount'] ||
+        discount > subtotal ||
+        subtotal - discount + tax != total ||
+        raw is! List ||
+        raw.isEmpty ||
+        raw.length > 200 ||
+        transactionItems is! List ||
+        transactionItems.length != raw.length) {
+      return null;
+    }
+    final lines = <Map<String, dynamic>>[];
+    final fingerprints = <String>[];
+    final expected = <String>[];
+    var grossSum = 0;
+    var discountSum = 0;
+    for (final row in raw) {
+      if (row is! Map<String, dynamic> ||
+          !_receiptText(row['name'], 300)) {
+        return null;
+      }
+      final qty = row['quantity'];
+      final price = row['unitPrice'];
+      final off = row['discount'];
+      final lineTotal = row['total'];
+      if (qty is! int ||
+          qty < 1 ||
+          qty > 10000 ||
+          price is! int ||
+          off is! int ||
+          lineTotal is! int ||
+          ![price, off, lineTotal].every(ugx)) {
+        return null;
+      }
+      final gross = qty * price;
+      if (!ugx(gross) || off > gross || gross - off != lineTotal) return null;
+      grossSum += gross;
+      discountSum += off;
+      lines.add({
+        'name': row['name'],
+        'quantity': qty,
+        'unitPrice': price,
+        'discount': off,
+        'total': lineTotal,
+      });
+      fingerprints.add(jsonEncode([row['name'], qty, price, lineTotal]));
+    }
+    for (final row in transactionItems) {
+      if (row is! Map<String, dynamic>) return null;
+      expected.add(
+        jsonEncode([row['name'], row['quantity'], row['unitPrice'], row['total']]),
+      );
+    }
+    fingerprints.sort();
+    expected.sort();
+    if (grossSum != subtotal || discountSum != discount) return null;
+    for (var i = 0; i < expected.length; i++) {
+      if (expected[i] != fingerprints[i]) return null;
+    }
+    return {
+      'reference': doc['reference'],
+      'companyName': doc['companyName'],
+      'branchName': doc['branchName'],
+      'issuedAt': issued,
+      'subtotal': subtotal,
+      'discount': discount,
+      'tax': tax,
+      'total': total,
+      'items': lines,
+    };
+  }
+
+  static bool _receiptText(Object? value, int max) =>
+      value is String &&
+      value.trim().isNotEmpty &&
+      value.length <= max &&
+      !RegExp(r'[\x00-\x1f\x7f]').hasMatch(value);
+
   static bool validId(Object? value) => value is String && _id.hasMatch(value);
   static bool ugx(Object? value) =>
       value is int && value >= 0 && value <= 1000000000000;

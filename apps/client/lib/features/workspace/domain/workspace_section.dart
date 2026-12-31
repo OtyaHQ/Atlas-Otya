@@ -63,4 +63,3 @@ enum WorkspaceSection {
   final String description;
   final IconData icon;
 }
-

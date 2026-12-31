@@ -414,9 +414,19 @@ class _StaffOperationsPanelState extends State<StaffOperationsPanel> {
         'status': data['status'],
         'branch': marker['branch'],
       };
-      message =
-          'Recorded transaction located. Verify its current record before releasing goods.';
-      revealTransactionDetails();
+      // The confirmed outcome is independent of the follow-up receipt lookup.
+      // If read-back fails, keep the original result and never retry the sale.
+      final reference = str(receipt!['ref']);
+      final scope = str(receipt!['branch']);
+      try {
+        await lookup(reference, receiptBranch: scope);
+        if (!mounted) return;
+        message = 'Recorded transaction loaded. Review its current details.';
+      } catch (_) {
+        if (!mounted) return;
+        message = 'Sale recorded. Verify its current details before releasing goods.';
+        revealTransactionDetails();
+      }
     } on AtlasStaffFailure catch (e) {
       if (!mounted) return;
       if (isNew && e.code == 'retail_total_changed' && e.status == 409) {
@@ -464,7 +474,14 @@ class _StaffOperationsPanelState extends State<StaffOperationsPanel> {
     if (data['receiptNumber'] != reference ||
         data['currency'] != 'UGX' ||
         !AtlasStaffApi.ugx(data['totalAmount']) ||
-        data['paymentState'] is! String) {
+        data['saleStatus'] is! String ||
+        !const [
+          'CASH_RECORDED',
+          'ELECTRONIC_REVIEW',
+          'REVERSAL_REVIEW',
+          'RECORD_REVIEW',
+          'NOT_CONFIRMED',
+        ].contains(data['paymentState'])) {
       throw const AtlasStaffFailure(503);
     }
     receipt = {
@@ -473,6 +490,7 @@ class _StaffOperationsPanelState extends State<StaffOperationsPanel> {
       'status': data['saleStatus'],
       'payment': data['paymentState'],
       'branch': scope,
+      'document': AtlasStaffApi.receiptPreview(data),
     };
     revealTransactionDetails();
   }
@@ -480,6 +498,7 @@ class _StaffOperationsPanelState extends State<StaffOperationsPanel> {
   @override
   Widget build(BuildContext context) {
     final blocked = busy || pending != null;
+    final document = receipt?['document'];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -577,14 +596,15 @@ class _StaffOperationsPanelState extends State<StaffOperationsPanel> {
                     '${amount(receipt!['amount'])} · ${str(receipt!['status'])}',
                   ),
                   if (receipt!['payment'] != null)
-                    Text(
-                      switch (receipt!['payment']) {
-                        'CASH_RECORDED' => 'Cash recorded; reconcile with drawer.',
-                        'ELECTRONIC_REVIEW' => 'Electronic payment requires review.',
-                        'REVERSAL_REVIEW' => 'Reversal or refund requires review.',
-                        _ => 'Supporting records require review.',
-                      },
-                    )
+                    Text(switch (receipt!['payment']) {
+                      'CASH_RECORDED' =>
+                        'Cash recorded; reconcile with drawer.',
+                      'ELECTRONIC_REVIEW' =>
+                        'Electronic payment requires review.',
+                      'REVERSAL_REVIEW' =>
+                        'Reversal or refund requires review.',
+                      _ => 'Supporting records require review.',
+                    })
                   else
                     OutlinedButton(
                       onPressed: busy
@@ -592,10 +612,41 @@ class _StaffOperationsPanelState extends State<StaffOperationsPanel> {
                           : () {
                               final reference = str(receipt!['ref']);
                               final scope = str(receipt!['branch']);
-                              run(() => lookup(reference, receiptBranch: scope));
+                              run(
+                                () => lookup(reference, receiptBranch: scope),
+                              );
                             },
                       child: const Text('Verify transaction'),
                     ),
+                  if (document is Map<String, dynamic>) ...[
+                    const Divider(),
+                    const Text(
+                      'Customer receipt',
+                      style: TextStyle(fontWeight: FontWeight.bold),
+                    ),
+                    Text(str(document['companyName'])),
+                    Text(str(document['branchName'])),
+                    Text('Issued (UTC): ${str(document['issuedAt'])}'),
+                    for (final line
+                        in document['items'] as List<Map<String, dynamic>>)
+                      ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: Text(str(line['name'])),
+                        subtitle: Text(
+                          "${line['quantity']} × ${amount(line['unitPrice'])}",
+                        ),
+                        trailing: Text(amount(line['total'])),
+                      ),
+                    Text('Subtotal: ${amount(document['subtotal'])}'),
+                    if ((document['discount'] as int) > 0)
+                      Text('Discount: ${amount(document['discount'])}'),
+                    Text('Tax: ${amount(document['tax'])}'),
+                    Text(
+                      'Total: ${amount(document['total'])}',
+                      style: const TextStyle(fontWeight: FontWeight.bold),
+                    ),
+                    const Text('Customer copy, not a tax invoice.'),
+                  ],
                 ],
               ),
             ),

@@ -19,8 +19,72 @@ void main() {
     final owner = staffSections('OWNER');
     expect(owner, contains(WorkspaceSection.people));
     expect(staffHomeSections(owner), isNot(contains(WorkspaceSection.people)));
-    expect(staffHomeSections(owner), isNot(contains(WorkspaceSection.settings)));
+    expect(
+      staffHomeSections(owner),
+      isNot(contains(WorkspaceSection.settings)),
+    );
     expect(staffHomeSections(owner), contains(WorkspaceSection.retail));
+  });
+
+  test('receipt preview requires a matching issued cash document', () {
+    final line = {
+      'name': 'Cable',
+      'quantity': 2,
+      'unitPrice': 2500,
+      'discount': 0,
+      'total': 5000,
+      'customerPhone': 'must-not-be-projected',
+    };
+    final doc = {
+      'reference': 'TX-123',
+      'companyName': 'Otya test',
+      'branchName': 'Main',
+      'issuedAt': '2026-12-31T08:00:00Z',
+      'currency': 'UGX',
+      'paymentMethod': 'CASH',
+      'subtotal': 5000,
+      'discount': 0,
+      'tax': 0,
+      'total': 5000,
+      'items': [line],
+      'customerPhone': 'must-not-be-projected',
+    };
+    final record = {
+      'saleStatus': 'COMPLETED',
+      'paymentState': 'CASH_RECORDED',
+      'receiptStatus': 'ISSUED',
+      'paymentMethod': 'CASH',
+      'receiptNumber': 'TX-123',
+      'branchName': 'Main',
+      'totalAmount': 5000,
+      'items': [line],
+      'customerReceipt': doc,
+    };
+    final preview = AtlasStaffApi.receiptPreview(record);
+    expect(preview?['total'], 5000);
+    expect(preview?.containsKey('customerPhone'), false);
+    final items = preview?['items'] as List<Map<String, dynamic>>;
+    expect(items.single.containsKey('customerPhone'), false);
+    expect(
+      AtlasStaffApi.receiptPreview({...record, 'receiptStatus': 'VOIDED'}),
+      isNull,
+    );
+    expect(
+      AtlasStaffApi.receiptPreview({
+        ...record,
+        'customerReceipt': {...doc, 'total': 6000},
+      }),
+      isNull,
+    );
+    expect(
+      AtlasStaffApi.receiptPreview({
+        ...record,
+        'items': [
+          {...line, 'quantity': 1},
+        ],
+      }),
+      isNull,
+    );
   });
 
   testWidgets('transaction details are loaded only in sales history', (

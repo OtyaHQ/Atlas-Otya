@@ -9,7 +9,7 @@ import PurchaseLookup from "./purchase-lookup";
 import FinanceControlPanel from "../../dashboard/app/workforce/finance-control-panel";
 import PeopleOperationsPanel from "../../dashboard/app/workforce/people-operations-panel";
 import "./browser-views.css";
-import { LayoutDashboard, Package, ReceiptText, Wallet, Users, BriefcaseBusiness, Mail, ShieldCheck, Menu, ChevronRight, RefreshCw } from "lucide-react";
+import { LayoutDashboard, Package, ShoppingCart, Wallet, Users, BriefcaseBusiness, Mail, ShieldCheck, Menu, ChevronRight, RefreshCw } from "lucide-react";
 import { workspaceHomeActions, workspaceDestinations, resolveWorkspaceSection, workspaceSectionHash, requireWorkspaceList, type WorkspaceSection } from "./workspace-navigation";
 import "./workspace-shell.css";
 import { workspaceRequestFeedback } from "./workspace-request-feedback";
@@ -162,7 +162,7 @@ export default function OtyaWorkspace() {
     focusSection.current = true;
     setRequestedSection(hash);
   }
-  const navigationIcons = { overview:LayoutDashboard, catalog:Package, purchases:ReceiptText, finance:Wallet, staff:Users, duties:BriefcaseBusiness, invitations:Mail, activation:ShieldCheck };
+  const navigationIcons = { overview:LayoutDashboard, catalog:Package, purchases:ShoppingCart, finance:Wallet, staff:Users, duties:BriefcaseBusiness, invitations:Mail, activation:ShieldCheck };
 
   const loadCompany = useCallback(async (selectedCompanyId: string, selectedRole: string, companyStatus?: string) => {
     if (!selectedCompanyId) return;
