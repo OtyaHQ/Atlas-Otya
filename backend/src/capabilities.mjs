@@ -10,6 +10,7 @@ export function atlasCapabilities(env = {}, requestId) {
     phoneVerificationEnabled: env.PHONE_VERIFICATION_ENABLED === "true",
     salesPostingEnabled: true,
     reviewedCashCheckout: true,
+    guestReceiptSms: env.GUEST_RECEIPT_LINKS_ENABLED === "true" && env.GUEST_RECEIPT_SMS_ENABLED === "true" && !!env.OID?.fetch && !!env.ATLAS_GUEST_NOTICE_SERVICE_TOKEN,
     automaticCustomerReceipts: env.CLIENT_AUTOMATIC_RECEIPTS_ENABLED === "true",
     journalPostingEnabled: true,
     cashMovementEnabled: true,

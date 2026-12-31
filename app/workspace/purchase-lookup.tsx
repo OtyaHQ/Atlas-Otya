@@ -9,6 +9,7 @@ type Purchase = {
   receiptNumber:string; saleStatus:string; totalAmount:number; currency:string; branchName:string;
   completedAt:string|null; customerLinked:boolean; receiptStatus:string; paymentState:string; paymentMethod:string|null;
   customerReceipt?:CustomerReceipt|null;
+  guestNoticeAvailable?:boolean; guestNoticeStatus?:string;
   items:{sku:string;name:string;quantity:number;unitPrice:number;total:number}[];
 };
 type Recent = {receiptNumber:string;saleStatus:string;totalAmount:number;createdAt:string};
@@ -21,6 +22,46 @@ const states:Record<string,string> = {
   RECORD_REVIEW:"Sale marked complete but supporting records do not match — review required.",
   NOT_CONFIRMED:"Payment not confirmed — do not release goods on this basis.",
 };
+
+function GuestNoticeForm({companyId,branchId,reference}:{companyId:string;branchId:string;reference:string}) {
+  const [phone,setPhone]=useState("");
+  const [consent,setConsent]=useState(false);
+  const [confirmed,setConfirmed]=useState(false);
+  const [status,setStatus]=useState("");
+  const [submitted,setSubmitted]=useState(false);
+  const once=useRef(false);
+  const digits=phone.trim().replace(/[ -]/g,"");
+  const canonical=/^07[0-9]{8}$/.test(digits)?"+256"+digits.slice(1):/^2567[0-9]{8}$/.test(digits)?"+"+digits:digits;
+  const valid=/^\+2567[0-9]{8}$/.test(canonical);
+  async function send() {
+    if(!valid||!consent||!confirmed||once.current)return;
+    once.current=true;setSubmitted(true);setPhone("");setConsent(false);setConfirmed(false);
+    setStatus("Requesting the confirmation message…");
+    try {
+      const query=new URLSearchParams({companyId,branchId});
+      const response=await fetch("/api/otyapoint/retail-checkout?"+query,{method:"POST",cache:"no-store",
+        credentials:"same-origin",headers:{"content-type":"application/json"},
+        body:JSON.stringify({action:"guest-notice",receiptReference:reference,phone:canonical,customerConfirmed:true,phoneConfirmed:true}),
+        signal:AbortSignal.timeout(17000)});
+      const body=await response.json();
+      setStatus(response.ok&&body?.data?.status==="ACCEPTED"
+        ?"SMS accepted by the provider. Delivery is not yet confirmed. Keep the printed receipt."
+        :"Message not confirmed or already requested. Keep the printed receipt; do not resend automatically.");
+    }catch{setStatus("Message outcome unconfirmed. Keep the printed receipt; do not resend automatically.");}
+  }
+  return <details className="atlas-workspace-form">
+    <summary>Send guest receipt confirmation</summary>
+    <p>Give the customer their printed receipt first. Only send the SMS if the customer requests it. It contains a private link and requires the printed receipt reference.</p>
+    {!submitted&&<form onSubmit={event=>{event.preventDefault();void send();}}>
+      <label htmlFor="guest-receipt-phone">Customer mobile number</label>
+      <input id="guest-receipt-phone" className="input" type="tel" autoComplete="off" maxLength={32} value={phone} onChange={e=>setPhone(e.target.value)} placeholder="07… or +2567…" />
+      <label><input type="checkbox" checked={consent} onChange={e=>setConsent(e.target.checked)}/> Customer has the printed receipt and requests the message.</label>
+      <label><input type="checkbox" checked={confirmed} onChange={e=>setConfirmed(e.target.checked)}/> I confirmed this number with the customer.</label>
+      <button className="button" type="submit" disabled={!valid||!consent||!confirmed}>Send SMS confirmation</button>
+    </form>}
+    {status&&<p role="status">{status}</p>}
+  </details>;
+}
 
 export default function PurchaseLookup({ companyId, branches, defaultBranch, canCheckout=false }: { companyId:string; branches:Branch[]; defaultBranch?:string|null; canCheckout?:boolean }) {
   const [mode,setMode] = useState<"sale"|"history">(canCheckout?"sale":"history");
@@ -151,6 +192,9 @@ export default function PurchaseLookup({ companyId, branches, defaultBranch, can
       {p.customerReceipt && <div>
         <button className="button" type="button" disabled={printing} onClick={()=>void printCurrentReceipt()}>{printing?"Checking receipt…":"Print customer receipt"}</button>
       </div>}
+      {p.customerReceipt&&p.guestNoticeAvailable===true&&!p.guestNoticeStatus&&active&&<GuestNoticeForm
+        key={companyId+":"+active.branch+":"+p.receiptNumber} companyId={companyId} branchId={active.branch} reference={p.receiptNumber}/>}
+      {p.guestNoticeStatus&&<p role="status">{p.guestNoticeStatus==="ACCEPTED"?"SMS accepted by provider; delivery not confirmed.":"Guest SMS already reserved or unconfirmed. Keep the printed receipt."}</p>}
       {printMessage&&<p role="alert">{printMessage}</p>}
       {!p.customerReceipt&&<p>Customer print is unavailable until the issued cash receipt and supporting records agree.</p>}
       <p>Goods collection and bank settlement are not established by this lookup. Never use a customer PIN, SMS or screenshot to mark an electronic payment received.</p>

@@ -52,6 +52,11 @@ export async function retailCheckout(request:Request):Promise<Response> {
   let selection:Line[]|null=null, payload:Record<string,unknown>|undefined;
   if(action==="sessions"||action==="status"){
     if(!only(body,["action"])||(action==="status"&&!KEY.test(key)))return jsonResponse({error:"invalid_checkout_input"},400);
+  }else if(action==="guest-notice"){
+    if(!only(body,["action","receiptReference","phone","customerConfirmed","phoneConfirmed"])||
+       !id(body.receiptReference)||typeof body.phone!=="string"||!/^\+2567\d{8}$/.test(body.phone)||
+       body.customerConfirmed!==true||body.phoneConfirmed!==true)return jsonResponse({error:"invalid_checkout_input"},400);
+    payload={channel:"PRINT_SMS",receiptReference:body.receiptReference,phone:body.phone,customerConfirmed:true,phoneConfirmed:true};
   }else if(action==="quote"||action==="sale"){
     selection=items(body.items);
     if(!selection)return jsonResponse({error:"invalid_checkout_items"},400);
@@ -77,7 +82,7 @@ export async function retailCheckout(request:Request):Promise<Response> {
   const scope={authorization:"Bearer "+session.accessToken,accept:"application/json","X-Company-ID":companyId,"X-Branch-ID":branchId};
   const call=(path:string,method:string,data?:Record<string,unknown>,retryKey?:string)=>api.fetch(new Request("https://opoint"+path,{
     method,headers:{...scope,...(data?{"content-type":"application/json"}:{}),...(retryKey?{"idempotency-key":retryKey}:{})},
-    ...(data?{body:JSON.stringify(data)}:{}),signal:AbortSignal.timeout(8000),redirect:"manual",
+    ...(data?{body:JSON.stringify(data)}:{}),signal:AbortSignal.timeout(action==="guest-notice"?14000:8000),redirect:"manual",
   }));
   try{
     // An old backend silently ignores expectedTotalAmount. Never post to it.
@@ -85,7 +90,8 @@ export async function retailCheckout(request:Request):Promise<Response> {
     const caps=cap.ok?await json(cap):null;
     if(!record(caps)||caps.reviewedCashCheckout!==true)return reply({error:"checkout_version_unavailable"},503);
     if(action==="sale"&&body.customerPhone!==undefined&&caps.automaticCustomerReceipts!==true)return reply({error:"automatic_receipts_unavailable"},503);
-    const path=action==="sessions"?"/v1/cash/sessions?workArea=RETAIL":action==="quote"?"/v1/retail/collection-quote":action==="status"?"/v1/retail/cash-sale-status":"/v1/sales";
+    if(action==="guest-notice"&&caps.guestReceiptSms!==true)return reply({error:"guest_notice_unavailable"},503);
+    const path=action==="guest-notice"?"/v1/retail/guest-receipt-notice":action==="sessions"?"/v1/cash/sessions?workArea=RETAIL":action==="quote"?"/v1/retail/collection-quote":action==="status"?"/v1/retail/cash-sale-status":"/v1/sales";
     const upstream=await call(path,action==="sessions"||action==="status"?"GET":"POST",payload,action==="sale"||action==="status"?key:undefined);
     if(!upstream.ok){
       if(action==="status"&&upstream.status===404){await upstream.body?.cancel().catch(()=>{});return reply({error:"cash_sale_not_observed"},404);}
@@ -109,6 +115,10 @@ export async function retailCheckout(request:Request):Promise<Response> {
       return reply({data:sessions,automaticCustomerReceipts:caps.automaticCustomerReceipts===true});
     }
     if(action==="quote")return reply({data:quoteProjection(data,selection!)});
+    if(action==="guest-notice"){
+      if(!record(data)||!["ACCEPTED","DELIVERY_UNKNOWN","NOT_RESERVED","NOT_REQUESTED","INVALID_REQUEST","RECEIPT_UNAVAILABLE","UNAVAILABLE"].includes(String(data.status)))throw new Error("invalid_notice");
+      return reply({data:{status:data.status}});
+    }
     if(!record(data)||!id(data.receiptNumber)||data.currency!=="UGX"||!whole(data.totalAmount)||data.totalAmount===0||!label(data.status,40))throw new Error("invalid_receipt");
     if(action==="sale"&&(data.status!=="COMPLETED"||data.totalAmount!==body.expectedTotalAmount||data.cashSessionId!==body.cashSessionId||!id(data.issuedReceiptId)))throw new Error("invalid_sale");
     return reply({data:{receiptNumber:data.receiptNumber,status:data.status,totalAmount:data.totalAmount,currency:"UGX"}},action==="sale"?201:200);

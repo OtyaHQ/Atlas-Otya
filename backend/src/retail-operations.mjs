@@ -4,6 +4,8 @@ import { normalizeRetailQuoteRequest, createRetailQuote, projectCashSaleReceipt 
 import { validateJournalLines } from "./ledger.mjs";
 import { canPerformWorkAreaWrite } from "./work-assignments.mjs";
 import { readJsonObject as readJson } from "./http-input.mjs";
+import { dispatchGuestReceiptNotice, prepareGuestNoticeTransport } from "./guest-receipt-links.mjs";
+import { normalizePurchaseReference } from "./purchase-lookup.mjs";
 
 const MAX_UGX = 1_000_000_000_000;
 const clean = (value, max = 160) => typeof value === "string"
@@ -788,6 +790,38 @@ async function quoteRetailCollection(request, env, membership, context) {
 
 export async function handleRetailWriteRoutes(request, env, identity, membership, context) {
   const url = new URL(request.url);
+  // A consented guest notice is a separate post-sale action, not a second
+  // checkout or an arbitrary SMS. Only the recording actor may request it
+  // during the checkout handoff window. The receipt remains independently
+  // printable regardless of the notification outcome.
+  if (url.pathname === "/v1/retail/guest-receipt-notice") {
+    if(request.method!=="POST"||url.search)return json({error:"invalid_request"},400,context.requestId);
+    const access=await requireWorkArea(request,membership,context,"RETAIL",["OWNER","ADMIN","MANAGER","CASHIER"]);
+    if(access.response)return access.response;
+    const scope={companyId:context.companyId,branchId:context.scopedBranchId,actorId:identity.userId,authorizedRetail:identity.emailVerified===true};
+    if(!scope.authorizedRetail)return json({error:"verified_staff_required"},403,context.requestId);
+    if(!/^application\/json(?:\s*;|$)/i.test(request.headers.get("content-type")||""))return json({error:"invalid_request"},400,context.requestId);
+    const parsed=await readJson(request,1024);
+    if(parsed.error)return json({error:parsed.error},parsed.status,context.requestId);
+    const value=parsed.value;
+    const reference=normalizePurchaseReference(value.receiptReference);
+    const phone=typeof value.phone==="string"?value.phone:null;
+    if(Object.keys(value).length!==5||value.channel!=="PRINT_SMS"||value.customerConfirmed!==true||
+       value.phoneConfirmed!==true||!reference||reference!==value.receiptReference||!phone||!/^\+2567\d{8}$/.test(phone))
+      return json({error:"explicit_guest_receipt_confirmation_required"},400,context.requestId);
+    const transport=await prepareGuestNoticeTransport(request,env,scope);
+    if(!transport)return json({error:"guest_notice_unavailable"},503,context.requestId);
+    // Restrict the paid notification to this precise recent, committed sale.
+    // No link or phone is exposed to staff via this response.
+    const sale=await env.DB.prepare(`SELECT id FROM sales
+      WHERE company_id=?1 AND branch_id=?2 AND receipt_number=?3 AND actor_id=?4
+      AND status='COMPLETED' AND datetime(completed_at)>=datetime('now','-15 minutes')
+      AND datetime(completed_at)<=datetime('now') LIMIT 1`)
+      .bind(scope.companyId,scope.branchId,reference,scope.actorId).first();
+    if(!sale)return json({error:"guest_notice_unavailable"},404,context.requestId);
+    const outcome=await dispatchGuestReceiptNotice(env,scope,value,transport);
+    return json({data:{status:outcome.status}},200,context.requestId);
+  }
   // Read-only recovery after a lost response. The key is not proof of ownership.
   if (url.pathname === "/v1/retail/cash-sale-status" && request.method === "GET") {
     const access = await requireWorkArea(request, membership, context, "RETAIL", ["OWNER","ADMIN","MANAGER","CASHIER"]);

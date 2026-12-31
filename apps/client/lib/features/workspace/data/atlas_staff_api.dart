@@ -13,6 +13,7 @@ enum AtlasStaffOperation {
   cashSessions('GET', '/atlas/cash/sessions'),
   quote('POST', '/atlas/retail/collection-quote'),
   cashSale('POST', '/atlas/sales'),
+  guestNotice('POST', '/atlas/retail/guest-receipt-notice'),
   saleStatus('GET', '/atlas/retail/cash-sale-status');
 
   const AtlasStaffOperation(this.method, this.path);
@@ -66,7 +67,9 @@ class AtlasStaffApi {
         op != AtlasStaffOperation.capabilities &&
         op != AtlasStaffOperation.branches;
     final write =
-        op == AtlasStaffOperation.cashSale || op == AtlasStaffOperation.quote;
+        op == AtlasStaffOperation.cashSale ||
+        op == AtlasStaffOperation.quote ||
+        op == AtlasStaffOperation.guestNotice;
     final keyed =
         op == AtlasStaffOperation.cashSale ||
         op == AtlasStaffOperation.saleStatus;

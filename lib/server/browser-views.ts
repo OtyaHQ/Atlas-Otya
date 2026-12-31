@@ -158,7 +158,11 @@ export async function readBrowserView(request: Request): Promise<Response> {
       const customerReceipt = projectPrintableReceipt(record.customerReceipt, record, safeItems);
       return jsonResponse({ data: { receiptNumber, saleStatus, currency, totalAmount,
         completedAt: typeof completedAt === "string" ? completedAt : null, branchName, customerLinked, receiptStatus,
-        paymentState, paymentMethod: typeof paymentMethod === "string" ? paymentMethod : null, items: safeItems, ...(customerReceipt ? { customerReceipt } : {}) } }, 200, session.cookieHeaders);
+        paymentState, paymentMethod: typeof paymentMethod === "string" ? paymentMethod : null, items: safeItems,
+        ...(customerReceipt ? { customerReceipt,
+          ...(record.guestNoticeAvailable===true?{guestNoticeAvailable:true}:{}),
+          ...(["RESERVED","ACCEPTED","DELIVERY_UNKNOWN"].includes(String(record.guestNoticeStatus))?{guestNoticeStatus:record.guestNoticeStatus}:{})
+        } : {}) } }, 200, session.cookieHeaders);
     }
     if (view === "recent-purchases" && Array.isArray(data)) {
       const visible = data.map(row => {
@@ -244,3 +248,4 @@ export async function writeBrowserView(request: Request): Promise<Response> {
     return jsonResponse({error:"product_creation_unconfirmed"},503,session.cookieHeaders);
   }
 }
+

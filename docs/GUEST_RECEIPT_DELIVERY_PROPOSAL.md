@@ -1,0 +1,16 @@
+# Customer receipts without a smartphone
+
+## Checkout
+- A verified, consenting Otya Client account receives its purchases automatically through immutable receipt ownership; no new per-sale code or OTP. A printed copy is optional.
+- For a walk-in customer, issue and print the actual committed receipt first. The staff member who performed the sale may then offer a separate confirmation SMS within 15 minutes. Confirm the number and the customer's request for a paper receipt plus SMS. Neither matching nor app installation is disclosed. Declining the message never blocks the sale.
+- A fixed generic confirmation contains an official HTTPS Otya link in a URL fragment. The browser asks for the receipt reference on the printed receipt, not a new code. The message contains no amount, items, payment proof, phone number or reference. A borrowed browser can open a single receipt; this is not phone-only account lookup.
+
+## Source implementation
+Atlas checks current authorized company, branch, duty, staff identity, completed issued receipt and original cashier. A separate grant table stores the random-link digest, consent version, seven-day expiry, five incorrect-reference attempts and revocation metadata. Reserving once prevents duplicate or ambiguous provider retries. The send state distinguishes acceptance from unknown delivery; neither is evidence of payment. There is no arbitrary-message API.
+A private OID transport verifies the authenticated staff identity and a distinct service secret, accepts only the exact receipt notice schema, and limits each receipt, destination and staff member using the existing shared EgoSMS spend budget. OID correlates a provider tracking identifier with its existing callback table. The private redemption route requires a separate gateway proof and reuses the current customer-safe issued receipt projection; missing, voided, reversed or inconsistent receipts are unavailable.
+The separate OEnd public guest-browser PR uses bounded same-origin POST, no analytics, no cookies, and does not disclose tokens in query paths. Web and Android controls appear on the authorized transaction only, not the main dashboard.
+
+## Release prerequisites
+The additive DDL is a proposal, not an applied migration. After the existing migration chain is verified, assign and review the next migration number and checksum, apply to isolated staging only, and run the integrated browser/callback, printer and native client acceptance. Keep both Atlas flags and OID guest-SMS flag off until schema, private service bindings, separate service tokens and operational retention/revocation controls are validated. Use synthetic transport initially; a real test requires a verified provider callback and controlled credit. Do not treat provider acceptance as delivery. Never remove controls or bypass authentication to enable a feature. No new Appwrite, actual customer SMS, or production migration in this source change.
+
+A verified email-first account remains the long-term history owner. Paper remains the fallback when SMS fails. Tax/EFRIS invoices, non-cash payments and refunds require their authoritative verified workflows and must not be represented as successful cash receipts.

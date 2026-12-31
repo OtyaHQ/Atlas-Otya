@@ -519,3 +519,33 @@ test("browser print fetches current scoped receipt and refuses stale or voided c
   status=200; controller.abort(); assert.equal(await check(),null);
   assert.equal(calls,8);
 });
+
+test("guest notification checks explicit consent and capability, and never forwards arbitrary text or response secrets",async()=>{
+  identity=verifiedIdentity();
+  company={data:{userId:"synthetic",memberships:[{company_id:"company-a",status:"ACTIVE",company_status:"ACTIVE",role_key:"MANAGER"}]}};
+  const request=(body,origin="https://opoint.invalid")=>new Request("https://opoint.invalid/api/otyapoint/retail-checkout?companyId=company-a&branchId=branch-a",{method:"POST",headers:{origin,"content-type":"application/json",cookie:ACCESS_COOKIE+"=synthetic"},body:JSON.stringify(body)});
+  const action={action:"guest-notice",receiptReference:"OTY-fixture",phone:"+256700000001",customerConfirmed:true,phoneConfirmed:true};
+  let enabled=false;
+  browserResponse=()=>{
+    const r=browserRequests.at(-1), path=new URL(r.url).pathname;
+    if(path==="/v1/capabilities")return Response.json({reviewedCashCheckout:true,guestReceiptSms:enabled});
+    assert.equal(path,"/v1/retail/guest-receipt-notice");
+    assert.equal(r.headers.get("x-company-id"),"company-a");
+    assert.equal(r.headers.get("x-branch-id"),"branch-a");
+    assert.equal(r.headers.has("idempotency-key"),false);
+    return Response.json({data:{status:"ACCEPTED",phone:"private",token:"private"}});
+  };
+  browserRequests.length=0;
+  assert.equal((await retailCheckout(request({...action,customerConfirmed:false}))).status,400);
+  assert.equal((await retailCheckout(request({...action,phoneConfirmed:false}))).status,400);
+  assert.equal((await retailCheckout(request({...action,message:"arbitrary"}))).status,400);
+  assert.equal((await retailCheckout(request(action,"https://evil.invalid"))).status,403);
+  assert.equal(browserRequests.length,0);
+  assert.equal((await retailCheckout(request(action))).status,503);
+  assert.deepEqual(browserRequests.map(r=>new URL(r.url).pathname),["/v1/capabilities"]);
+  enabled=true;
+  const accepted=await retailCheckout(request(action));
+  assert.equal(accepted.status,200);
+  assert.deepEqual(await accepted.json(),{data:{status:"ACCEPTED"}});
+  assert.deepEqual(await browserRequests.at(-1).json(),{channel:"PRINT_SMS",receiptReference:action.receiptReference,phone:action.phone,customerConfirmed:true,phoneConfirmed:true});
+});

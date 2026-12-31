@@ -8,6 +8,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../data/atlas_staff_api.dart';
 import '../data/receipt_printing.dart';
+import 'guest_receipt_notice_form.dart';
 
 class StaffOperationsPanel extends StatefulWidget {
   const StaffOperationsPanel({
@@ -494,8 +495,51 @@ class _StaffOperationsPanelState extends State<StaffOperationsPanel> {
       'payment': data['paymentState'],
       'branch': scope,
       'document': AtlasStaffApi.receiptPreview(data),
+      'guestNoticeAvailable': data['guestNoticeAvailable'] == true,
+      if (const [
+        'RESERVED',
+        'ACCEPTED',
+        'DELIVERY_UNKNOWN',
+      ].contains(data['guestNoticeStatus']))
+        'guestNoticeStatus': data['guestNoticeStatus'],
     };
     revealTransactionDetails();
+  }
+
+  Future<void> sendGuestNotice(String phone) async {
+    final reference = str(receipt?['ref']);
+    final scope = str(receipt?['branch']);
+    if (receipt?['document'] == null ||
+        receipt?['guestNoticeAvailable'] != true ||
+        !AtlasStaffApi.validId(reference) ||
+        !AtlasStaffApi.validId(scope)) {
+      return;
+    }
+    // A transport failure must not cause a repeated paid request.
+    receipt?['guestNoticeAvailable'] = false;
+    try {
+      final result = AtlasStaffApi.object(
+        await call(
+          AtlasStaffOperation.guestNotice,
+          branchId: scope,
+          body: {
+            'channel': 'PRINT_SMS',
+            'receiptReference': reference,
+            'phone': phone,
+            'customerConfirmed': true,
+            'phoneConfirmed': true,
+          },
+        ),
+      );
+      if (!mounted) return;
+      message = result['status'] == 'ACCEPTED'
+          ? 'SMS accepted by provider. Delivery is not confirmed.'
+          : 'Message unconfirmed or already requested. Keep the paper receipt.';
+    } catch (_) {
+      if (mounted) {
+        message = 'Message outcome unconfirmed. Keep the printed receipt.';
+      }
+    }
   }
 
   Future<void> printReceipt() async {
@@ -683,6 +727,19 @@ class _StaffOperationsPanelState extends State<StaffOperationsPanel> {
                         onPressed: blocked ? null : () => run(printReceipt),
                         icon: const Icon(Icons.print_outlined),
                         label: const Text('Print customer receipt'),
+                      ),
+                    if (receipt?['guestNoticeAvailable'] == true &&
+                        receipt?['guestNoticeStatus'] == null)
+                      GuestReceiptNoticeForm(
+                        key: ValueKey(receipt?['ref']),
+                        busy: blocked,
+                        onSend: (phone) => run(() => sendGuestNotice(phone)),
+                      ),
+                    if (receipt?['guestNoticeStatus'] != null)
+                      Text(
+                        receipt?['guestNoticeStatus'] == 'ACCEPTED'
+                            ? 'SMS accepted by provider; delivery not confirmed.'
+                            : 'Guest SMS already reserved or unconfirmed.',
                       ),
                   ],
                 ],

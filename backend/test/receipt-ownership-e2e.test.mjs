@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import worker from "../src/index.mjs";
 import { openRehearsalDatabase } from "../portable/sqlite-d1.mjs";
+import { readFileSync } from "node:fs";
 import { bootstrapRehearsal } from "../portable/bootstrap.mjs";
 
 test("actual Atlas cash issuance associates only a consented OID subject, preserves guests and rolls back atomically", async () => {
@@ -11,6 +12,10 @@ test("actual Atlas cash issuance associates only a consented OID subject, preser
     const serviceToken = "synthetic-only-atlas-receipt-service";
     const phone = "+256700000001";
     let resolutionCalls = 0;
+    const notices=[];
+    const guestCredential="synthetic-guest-notice-credential-only";
+    const redemptionCredential="synthetic-guest-redemption-credential-only";
+    db.sqlite.exec(readFileSync(new URL("../schema/proposals/guest-receipt-links.sql",import.meta.url),"utf8"));
     let oidUnavailable = false;
     const OID = { async fetch(req) {
       const u = new URL(req.url);
@@ -20,6 +25,18 @@ test("actual Atlas cash issuance associates only a consented OID subject, preser
       if (!["synthetic-owner", "synthetic-customer", "synthetic-other"].includes(actor)) return new Response(null,{status:401});
       if (u.pathname === "/auth/verify") return Response.json({ok:true,user_id:actor,email:actor+"@local.invalid",email_verified:true});
       if (u.pathname === "/auth/me") return Response.json({ok:true,user:{id:actor,is_verified:1,phone_verified:true}});
+      if(u.pathname==="/internal/atlas/guest-receipt-notice"){
+        assert.equal(actor,"synthetic-owner");
+        assert.equal(req.headers.get("x-otya-service"),"atlas-guest-notices");
+        assert.equal(req.headers.get("x-otya-service-token"),guestCredential);
+        const notice=await req.json();
+        assert.equal(notice.phone_number,phone);
+        assert.equal(notice.consent,true);
+        assert.match(notice.link_token,/^[A-Za-z0-9_-]{32}$/);
+        assert.equal(notice.message,undefined);
+        notices.push(notice);
+        return Response.json({ok:true,status:"accepted"},{status:202});
+      }
       assert.equal(u.pathname, "/internal/atlas/receipt-recipient");
       assert.equal(actor, "synthetic-owner");
       assert.equal(req.headers.get("x-otya-service"), "atlas-receipts");
@@ -32,7 +49,9 @@ test("actual Atlas cash issuance associates only a consented OID subject, preser
     }};
     const env={DB:db.DB,OID,OTYAPOINT_BOOTSTRAP_OWNER_ID:"synthetic-owner",PAYMENT_EXECUTION_ENABLED:"false",
       PROVIDER_EXECUTION_ENABLED:"false",PHONE_VERIFICATION_ENABLED:"false",ACCOUNT_EVENT_EMAIL_ENABLED:"false",
-      CLIENT_AUTOMATIC_RECEIPTS_ENABLED:"true",CLIENT_RECEIPT_HISTORY_ENABLED:"true",CLIENT_RECEIPT_SERVICE_TOKEN:serviceToken};
+      CLIENT_AUTOMATIC_RECEIPTS_ENABLED:"true",CLIENT_RECEIPT_HISTORY_ENABLED:"true",CLIENT_RECEIPT_SERVICE_TOKEN:serviceToken,
+      GUEST_RECEIPT_LINKS_ENABLED:"true",GUEST_RECEIPT_SMS_ENABLED:"true",
+      ATLAS_GUEST_NOTICE_SERVICE_TOKEN:guestCredential,GUEST_RECEIPT_SERVICE_TOKEN:redemptionCredential};
     const call=(path,{actor="synthetic-owner",method="GET",body,headers={}}={})=>worker.fetch(new Request("https://opoint.invalid"+path,{
       method,headers:{authorization:"Bearer "+actor,...headers,...(body?{"content-type":"application/json"}:{})},...(body?{body:JSON.stringify(body)}:{})
     }),env);
@@ -89,6 +108,38 @@ test("actual Atlas cash issuance associates only a consented OID subject, preser
     assert.equal((await recover("synthetic-owner","receipt-unknown-01")).status,404);
     assert.equal((await call("/v1/sales",{actor:"synthetic-other",method:"POST",body:numberRequest,headers:{...headers,"idempotency-key":"receipt-sale-001"}})).status,409);
     assert.equal(count("sales"),1);
+    // Guest notification is a separate authorized action on a recent completed
+    // sale, never part of cash posting. Missing consent or an unrelated actor
+    // cannot trigger the paid transport. The provider is synthetic only.
+    const guest={channel:"PRINT_SMS",customerConfirmed:true,phoneConfirmed:true,phone,receiptReference:issuedBody.data.receiptNumber};
+    const send=(body=guest,actor="synthetic-owner")=>call("/v1/retail/guest-receipt-notice",{actor,method:"POST",body,headers});
+    assert.equal((await send({...guest,phoneConfirmed:false})).status,400);
+    assert.equal((await send(guest,"synthetic-other")).status,404);
+    env.GUEST_RECEIPT_SMS_ENABLED="false";
+    assert.equal((await send()).status,503);
+    env.GUEST_RECEIPT_SMS_ENABLED="true";
+    assert.equal(notices.length,0);
+    const lookup=actor=>call("/v1/retail/purchase-lookup?receipt="+encodeURIComponent(guest.receiptReference),{actor,headers});
+    const eligible=await lookup("synthetic-owner");
+    assert.equal(eligible.status,200);
+    assert.equal((await eligible.json()).data.guestNoticeAvailable,true);
+    const otherLookup=await lookup("synthetic-other");
+    assert.equal(otherLookup.status,200);
+    assert.equal((await otherLookup.json()).data.guestNoticeAvailable,undefined);
+    const [one,two]=await Promise.all([send(),send()]);
+    const states=await Promise.all([one.json(),two.json()]);
+    assert.deepEqual(states.map(x=>x.data.status).sort(),["ACCEPTED","NOT_RESERVED"]);
+    assert.equal(notices.length,1);
+    assert.equal((await (await lookup("synthetic-owner")).json()).data.guestNoticeStatus,"ACCEPTED");
+    assert.equal(count("sales"),1);
+    assert.equal(count("guest_receipt_links"),1);
+    assert.doesNotMatch(JSON.stringify(db.sqlite.prepare("SELECT * FROM guest_receipt_links").get()),new RegExp(notices[0].link_token+"|"+phone.slice(1)));
+    const redeemed=await worker.fetch(new Request("https://opoint.internal/internal/customer/guest-receipt",{
+      method:"POST",headers:{"content-type":"application/json","x-otya-guest-receipt-token":redemptionCredential},
+      body:JSON.stringify({token:notices[0].link_token,reference:guest.receiptReference})}),env);
+    assert.equal(redeemed.status,200);
+    assert.equal((await redeemed.json()).receipt.total,1500);
+
 
     assert.equal((await post("/v1/sales",{...numberRequest,customerPhone:"+256700000002"},"receipt-sale-001")).status,409);
     assert.equal((await post("/v1/sales",{...numberRequest,expectedTotalAmount:1200},"receipt-sale-001")).status,409);
