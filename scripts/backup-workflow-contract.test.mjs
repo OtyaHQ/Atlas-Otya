@@ -116,3 +116,18 @@ test("optional recovery rehearsal uses only the verified local read-back, withou
   assert.ok(workflow.indexOf("run: bash scripts/verify-backup-r2.sh verify") < workflow.indexOf("      - name: Rehearse verified snapshot locally"))
   assert.ok(workflow.indexOf("      - name: Rehearse verified snapshot locally") < workflow.indexOf("      - name: Remove temporary SQL files"))
 })
+
+test("production deployment mandates an isolated restore of the actual R2 read-back before migration", () => {
+  const prod = readFileSync(new URL("../.github/workflows/deploy-api.yml", import.meta.url), "utf8")
+  const verify = prod.indexOf("run: bash scripts/verify-backup-r2.sh verify")
+  const start = prod.indexOf("      - name: Require successful restore rehearsal before schema changes")
+  const migrate = prod.indexOf("      - name: Apply only checksum-verified Opoint production migrations")
+  assert.ok(verify >= 0 && verify < start && start < migrate)
+  const step = prod.slice(start, migrate)
+  assert.match(step, /python3 scripts\/verify_backup_restore\.py/)
+  assert.match(step, /otyapoint-d1-verify-\$GITHUB_RUN_ID-\$GITHUB_RUN_ATTEMPT\.sql/)
+  assert.match(step, /--sha256 "\$EXPECTED_SHA256"/)
+  assert.match(step, /--expect-table journal_entries --expect-table journal_lines/)
+  assert.doesNotMatch(step, /\bif:|continue-on-error|secrets\.|--remote|upload-artifact/)
+  assert.ok(prod.indexOf("      - name: Deploy the private production Worker") > migrate)
+})

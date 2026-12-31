@@ -137,6 +137,19 @@ jobs:
           EXPECTED_BYTES: ${{ steps.export.outputs.bytes }}
         run: bash scripts/verify-backup-r2.sh verify
 
+      - name: Require successful restore rehearsal before schema changes
+        shell: bash
+        env:
+          EXPECTED_SHA256: ${{ steps.export.outputs.sha256 }}
+        run: |
+          set -euo pipefail
+          umask 077
+          VERIFY_FILE="$RUNNER_TEMP/otyapoint-d1-verify-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.sql"
+          python3 scripts/verify_backup_restore.py "$VERIFY_FILE" --sha256 "$EXPECTED_SHA256" \
+            --expect-table opoint_schema_migrations --expect-table companies \
+            --expect-table sales --expect-table journal_entries --expect-table journal_lines
+          echo "Local SQLite rehearsal passed; this is not D1 or application-level restore certification."
+
       - name: Apply only checksum-verified Opoint production migrations 0012 through 0017
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
