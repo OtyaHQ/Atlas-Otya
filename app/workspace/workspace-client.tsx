@@ -616,7 +616,7 @@ export default function OtyaWorkspace() {
             </section>}
 
             {membership.status === "ACTIVE" && ["catalog","purchases","finance"].includes(activeSection) && <div className="opoint-browser-views">
-              {activeSection === "catalog" && <div id="workspace-catalog" tabIndex={-1}><ProductCatalog key={companyId} companyId={companyId}/></div>}
+              {activeSection === "catalog" && <div id="workspace-catalog" tabIndex={-1}><ProductCatalog key={companyId} companyId={companyId} canCreate={membership.company_status === "ACTIVE" && ["OWNER","ADMIN","MANAGER"].includes(role)}/></div>}
               {activeSection === "purchases" && <div id="workspace-purchases" tabIndex={-1}><PurchaseLookup key={companyId} companyId={companyId} branches={branches} defaultBranch={membership.branch_id}/></div>}
               {activeSection === "finance" && ["OWNER", "ADMIN", "ACCOUNTANT", "AUDITOR"].includes(role) && <div id="workspace-finance" tabIndex={-1}><FinanceControlPanel key={companyId} companyId={companyId} endpoint="/api/otyapoint/browser-views"/></div>}
             </div>}

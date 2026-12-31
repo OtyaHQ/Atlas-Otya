@@ -49,3 +49,7 @@
 .atlas-people .message {padding:12px;border:1px solid var(--workspace-border);border-radius:10px}
 .atlas-people .message.success {color:var(--workspace-green)}
 .atlas-people .table-wrap {max-width:100%;min-width:0}
+
+.opoint-browser-views .atlas-product-create {border:1px solid var(--workspace-border);border-radius:10px;padding:16px;margin:12px 0;min-width:0}
+.opoint-browser-views .atlas-product-create h3 {margin:0;font-size:16px}
+.opoint-browser-views .atlas-product-create fieldset {border:0;margin:0;padding:0;min-width:0}

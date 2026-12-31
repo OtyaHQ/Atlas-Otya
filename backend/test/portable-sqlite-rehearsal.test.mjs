@@ -93,6 +93,11 @@ test("real backend boots all canonical migrations, enforces authentication, and 
     const productResponse = await post("/v1/products", { sku: "TEST-01", name: "Synthetic item", costAmount: 1000, sellingAmount: 1500 }, "portable-product-01");
     assert.equal(productResponse.status, 201, await productResponse.clone().text());
     const product = (await productResponse.json()).data;
+    const duplicateProduct = await post("/v1/products", { sku: "test-01", name: "Duplicate", costAmount: 1, sellingAmount: 2 }, "portable-product-02");
+    assert.equal(duplicateProduct.status, 409, await duplicateProduct.clone().text());
+    assert.equal((await duplicateProduct.json()).error, "product_sku_already_exists");
+    assert.equal((await db.DB.prepare("SELECT COUNT(*) AS n FROM products WHERE company_id=?1 AND sku=?2").bind(data.company.id,"TEST-01").first()).n, 1);
+    assert.equal((await db.DB.prepare("SELECT COUNT(*) AS n FROM audit_events WHERE company_id=?1 AND action='PRODUCT_CREATED'").bind(data.company.id).first()).n, 1);
     const stockResponse = await post("/v1/stock/opening", { productId: product.id, quantity: 5, reason: "Synthetic opening stock" }, "portable-stock-001");
     assert.equal(stockResponse.status, 201, await stockResponse.clone().text());
     const drawer = await db.DB.prepare("SELECT id FROM cash_accounts WHERE company_id=?1").bind(data.company.id).first();
