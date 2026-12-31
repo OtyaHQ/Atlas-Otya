@@ -1,0 +1,128 @@
+name: Deploy private Atlas production dashboard
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: Type DEPLOY-ATLAS-PRODUCTION after reviewing the API release and owner acceptance plan
+        required: true
+        type: string
+      api_release_run:
+        description: Successful production API workflow run ID, including verified restore and migrations
+        required: true
+        type: string
+      expected_api_version:
+        description: Exact active production API version UUID
+        required: true
+        type: string
+      expected_identity_version:
+        description: Exact active production OID version UUID
+        required: true
+        type: string
+      expected_dashboard_version:
+        description: Exact current private dashboard version, or approved inert bootstrap Worker version
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: opoint-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: production
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: "22.23.4"
+          package-manager-cache: false
+      - name: Verify explicit approval and exact successful API release
+        env:
+          CONFIRM: ${{ inputs.confirm }}
+          API_RELEASE_RUN: ${{ inputs.api_release_run }}
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$CONFIRM" = DEPLOY-ATLAS-PRODUCTION
+          [[ "$API_RELEASE_RUN" =~ ^[0-9]+$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$API_RELEASE_RUN" | jq -e '
+            .conclusion == "success" and .head_branch == "main" and
+            .event == "workflow_dispatch" and .path == ".github/workflows/deploy-api.yml"
+          ' >/dev/null
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$API_RELEASE_RUN/jobs" | jq -e '
+            [.jobs[] | select(.conclusion == "success") | .steps[] | select(.conclusion == "success") | .name] as $steps
+            | ($steps | index("Require successful restore rehearsal before schema changes")) != null
+              and ($steps | index("Apply only checksum-verified Opoint production migrations 0012 through 0017")) != null
+              and ($steps | index("Deploy the private production Worker after backup and schema verification")) != null
+          ' >/dev/null
+      - name: Install and test identical dashboard source
+        run: |
+          npm install --no-audit --no-fund --no-package-lock
+          node --test cloudflare-api/tests/staging-config-boundary.test.mjs
+          npm run build:vinext -- --mode atlas-production
+          test -d .cloudflare/output/v1
+      - name: Validate exact private Worker prerequisites and deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.ATLAS_PRODUCTION_DASHBOARD_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          API_VERSION: ${{ inputs.expected_api_version }}
+          OID_VERSION: ${{ inputs.expected_identity_version }}
+          DASHBOARD_VERSION: ${{ inputs.expected_dashboard_version }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$CLOUDFLARE_ACCOUNT_ID" =~ ^[a-f0-9]{32}$ ]]
+          test -n "$CLOUDFLARE_API_TOKEN"
+          for version in "$API_VERSION" "$OID_VERSION" "$DASHBOARD_VERSION"; do
+            [[ "$version" =~ ^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$ ]]
+          done
+          auth=(-H "Authorization: Bearer $CLOUDFLARE_API_TOKEN")
+          base="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID"
+          curl --fail --silent --show-error "${auth[@]}" "$base/tokens/verify" |
+            jq -e '.success == true and .result.status == "active"' >/dev/null
+          private_worker() {
+            local name="$1" version="$2"
+            curl --fail --silent --show-error "${auth[@]}" "$base/workers/scripts/$name/subdomain" |
+              jq -e '.success == true and .result.enabled == false and .result.previews_enabled == false' >/dev/null
+            curl --fail --silent --show-error "${auth[@]}" "$base/workers/scripts/$name/deployments" |
+              jq -e --arg version "$version" '.success == true and (.result.deployments[0].versions | length == 1 and .[0].version_id == $version and .[0].percentage == 100)' >/dev/null
+          }
+          private_worker oid "$OID_VERSION"
+          private_worker opoint "$API_VERSION"
+          private_worker atlas-dashboard "$DASHBOARD_VERSION"
+          curl --fail --silent --show-error "${auth[@]}" "$base/workers/scripts/opoint/settings" |
+            jq -e '.success == true and ([.result.bindings[] | select(.name=="OID" and .type=="service" and .service=="oid")] | length == 1)
+            and ([.result.bindings[] | select(.type=="plain_text" and (.name=="PAYMENT_EXECUTION_ENABLED" or .name=="PROVIDER_EXECUTION_ENABLED" or .name=="AI_ENABLED") and .text=="false")] | length == 3)' >/dev/null
+          dashboard="$base/workers/scripts/atlas-dashboard"
+          settings="$(curl --fail --silent --show-error "${auth[@]}" "$dashboard/settings")"
+          source="$(curl --fail --silent --show-error "${auth[@]}" "$dashboard/deployments" | jq -er '.result.deployments[0].source')"
+          bindings='[{name:"ASSETS",type:"assets",service:null},{name:"OPOINT_API",type:"service",service:"opoint"},{name:"OTYA_ID",type:"service",service:"oid"}]'
+          if [[ "$source" == api ]]; then
+            # An explicitly provisioned inert private Worker is the only permitted initial upload.
+            echo "$settings" | jq -e '.success == true and (.result.bindings | length == 0)' >/dev/null
+            echo "First private dashboard release; rollback version: $DASHBOARD_VERSION"
+            npx --no-install cf deploy --prebuilt --mode atlas-production --no-provision --force
+          elif [[ "$source" == cf_cli ]]; then
+            echo "$settings" | jq -e --argjson expected "$(jq -c -n "$bindings")" '.success == true and ([.result.bindings[] | {name,type,service:(.service//null)}] | sort_by(.name)) == $expected' >/dev/null
+            echo "Private dashboard update; rollback version: $DASHBOARD_VERSION"
+            npx --no-install cf deploy --prebuilt --mode atlas-production --no-provision
+          else
+            echo "::error::Unknown dashboard deployment source; refusing replacement."
+            exit 1
+          fi
+          curl --fail --silent --show-error "${auth[@]}" "$dashboard/settings" |
+            jq -e --argjson expected "$(jq -c -n "$bindings")" '.success == true and ([.result.bindings[] | {name,type,service:(.service//null)}] | sort_by(.name)) == $expected' >/dev/null
+          curl --fail --silent --show-error "${auth[@]}" "$dashboard/subdomain" |
+            jq -e '.success == true and .result.enabled == false and .result.previews_enabled == false' >/dev/null
+          echo "Private dashboard Worker verified. Custom-domain publication and authenticated owner acceptance are separate release gates."

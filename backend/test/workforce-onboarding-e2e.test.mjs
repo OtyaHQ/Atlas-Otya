@@ -11,6 +11,7 @@ class WorkforceMemoryD1 {
     this.companies = new Map();
     this.branches = new Map();
     this.memberships = new Map();
+    this.employeeProfiles = new Map();
     this.creationRequests = new Map();
     this.invitations = new Map();
     this.assignments = new Map();
@@ -132,6 +133,11 @@ class WorkforceMemoryD1 {
         && (row.identity_subject === identitySubject || row.email.toLowerCase().trim() === email),
       );
       return membership ? { id: membership.id, status: membership.status } : null;
+    }
+
+    if (sql.includes("FROM employee_profiles WHERE company_id=?1 AND staff_membership_id=?2")) {
+      const profile = this.employeeProfiles.get(values[0] + "|" + values[1]);
+      return profile ? { employment_status: profile.employment_status } : null;
     }
 
     if (sql.includes("FROM staff_memberships WHERE company_id=?1 AND id=?2")) {

@@ -1,5 +1,6 @@
 type Feedback = { kind: "accepted" } | { kind: "sign-in" } | { kind: "error"; message: string };
 const messages: Record<string, string> = {
+  registration_not_found: "No pending staff registration matches this account. Confirm your registered email with management.",
   invitation_email_mismatch: "This invitation belongs to a different verified Otya Account email.",
   invitation_not_found_or_used: "This invitation is invalid, expired, revoked or already used. Check your workspace before requesting another.",
   verified_account_email_required: "Sign in with a verified Otya Account email before accepting.",

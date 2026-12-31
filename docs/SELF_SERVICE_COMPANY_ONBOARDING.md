@@ -1,14 +1,14 @@
-# Opoint private company provisioning
+# Atlas private company provisioning
 
 ## Installation boundary
 
-This Opoint installation is private internal software for one Otya company. It is not a multi-tenant SaaS product, does not onboard unrelated companies, and must not offer self-service company creation to the public.
+This Atlas installation is private internal software for one Otya company. It is not a multi-tenant SaaS product, does not onboard unrelated companies, and must not offer self-service company creation to the public.
 
 The production database is protected by a database-level unique index named `companies_single_company_guard`. The API also rejects a second company-creation request after the first company has been provisioned. The API checks for an idempotency replay before rejecting a new company, so a safe retry of the original successful request remains idempotent.
 
 ## First-time owner provisioning
 
-Otya is an existing, private single-company installation. Neither browser workspace offers company creation. Both browser creation endpoints return 410; employees sign in with OID and accept an administrator-issued invitation if they do not already have an active membership. The backend bootstrap capability is retained solely for explicitly authorized recovery or isolated installation rehearsal, never routine onboarding. The existing company, memberships and governance records are preserved.
+Otya is an existing, private single-company installation. Neither browser workspace offers company creation. Both browser creation endpoints return 410; employees sign in with OID and link a management-created staff registration if they do not already have an active membership. The backend bootstrap capability is retained solely for explicitly authorized recovery or isolated installation rehearsal, never routine onboarding. The existing company, memberships and governance records are preserved.
 
 Before first-owner provisioning is enabled, an operator must verify the founder's exact OID `user_id` from a trusted OID account record and provision that value as the Cloudflare Secrets Store binding `OTYAPOINT_BOOTSTRAP_OWNER_ID` on the canonical `opoint` Worker. Never accept an email, role, user ID or owner flag from the browser as proof of authority. The backend compares the OID-verified `user_id` with this server-side allowlist and fails closed when the binding is absent or does not match. The secret value is not committed to GitHub, embedded in the dashboard or passed to the browser. Do not infer this identity from a GitHub account.
 
@@ -18,7 +18,7 @@ Keep `OTYAPOINT_BOOTSTRAP_OWNER_ID` bound after the first successful bootstrap s
 
 ## Staff onboarding
 
-Only real Otya employees, approved contractors or other authorised internal workers may be invited. An invitation is email-bound, short-lived and one-use. The invitee must sign in using Otya ID with the same verified email address. Acceptance creates a pending membership; an Owner/Admin must explicitly activate the membership.
+Only actual hired workers or approved contractors may be registered. Management enters their full name, personal verified email, role and branch. The employee signs in with OID and links the registration; no invitation email or code is required. Linking creates a pending membership; an Owner/Admin must independently verify employment and activate access. Registrations expire after 48 hours. Older emailed invitations remain redeemable until expiry or revocation.
 
 Keep these distinct:
 - Otya ID identity and company membership role;
@@ -38,7 +38,7 @@ Payments, provider execution, bill payments, airtime/data, EFRIS submission and 
 
 ## Data and privacy controls
 
-Use OID for identity and MFA, Opoint D1 for company/workforce operations, private R2 storage for approved documents and OEnd/Resend for transactional notifications. Telegram is for announcements, posts, releases and events only; it is not an authentication, account-linking or OTP channel.
+Use OID for identity and MFA, Atlas D1 for company/workforce operations, private R2 storage for approved documents and OEnd/Resend for transactional notifications. Telegram is for announcements, posts, releases and events only; it is not an authentication, account-linking or OTP channel.
 
 Collect only information needed for a defined employment or operational purpose. Do not upload national identity documents, medical information, bank details, payroll data or other sensitive employee records until lawful basis, access controls, retention, deletion and audit requirements have been reviewed.
 
@@ -53,3 +53,15 @@ Collect only information needed for a defined employment or operational purpose.
 - No fake employees or test invitations are created in production.
 - Company activation and financial/provider execution require separate explicit release gates.
 - Every membership, assignment, permission and privileged action is auditable.
+
+## V1 staff lifecycle and onboarding presentation
+
+- Management registers a hired worker once. The register shows account linking, expiry and review status; older email-based records retain delivery history.
+- Linking a staff registration creates a pending membership. The staff directory is the review queue. Before approval, the manager verifies the person's identity and employment through the approved process and records a meaningful reason; no raw national ID or documents should be entered in this form.
+- Activation is not permission to execute provider transactions. Duty assignments remain separate, branch-scoped and auditable. Suspension or revocation follows the existing backend cascade rules.
+- If a registration POST fails after database persistence, refresh the actual records before retrying. Revoke a failed or expired pending record before issuing a replacement. Never reuse a token or automatically replay an uncertain write.
+- The same workspace and theme must be built for staging and production; keep all data and secrets isolated. Do not expose Atlas in public navigation or run the historical Supabase staff flow as a second production onboarding system.
+
+### Compatibility and deployment
+
+Direct registrations reuse the existing invitation lifecycle table, audit events, email uniqueness constraint and staff membership. The server-generated `registration-v1-` ID prefix distinguishes the direct path; the random digest is not delivered to anyone. Existing invitation URLs are retained for legacy redemption only in the normal UI. Deploy the backend before the dashboard; verify both on staging before promoting the same commit to production. Employee profiles, departments and work assignments remain in the existing HR backend; no second employee database is needed.

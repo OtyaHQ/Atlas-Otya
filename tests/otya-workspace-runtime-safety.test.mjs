@@ -14,9 +14,9 @@ const hooks = registerHooks({
     return next(specifier, context);
   },
 });
-const { getOtyaSession, readJsonBody, hasSameOrigin, ACCESS_COOKIE, REFRESH_COOKIE } =
+const { getOtyaSession, proxyOpointRequest, readJsonBody, hasSameOrigin, ACCESS_COOKIE, REFRESH_COOKIE } =
   await import("../lib/server/otya-runtime.ts");
-const { readBrowserView } = await import("../lib/server/browser-views.ts");
+const { readBrowserView, writeBrowserView } = await import("../lib/server/browser-views.ts");
 const calls = [];
 const browserRequests = [];
 let browserResponse = () => Response.json({ data: [] });
@@ -227,6 +227,32 @@ test("purchase lookup and recent receipts route only to authorized scoped reads 
   assert.equal((await readBrowserView(viewRequest(query))).status,403);
 });
 
+test("browser receipt printing exposes only a matching issued cash receipt and fails closed", async () => {
+  scope("CASHIER");
+  const query="view=purchase-lookup&companyId=company-a&branchId=branch-a&receipt=OTY-123";
+  const record={receiptNumber:"OTY-123",saleStatus:"COMPLETED",currency:"UGX",totalAmount:3000,completedAt:"2026-12-24T08:00:00Z",branchName:"Main",customerLinked:false,receiptStatus:"ISSUED",paymentState:"CASH_RECORDED",paymentMethod:"CASH",items:[{sku:"CABLE",name:"Cable",quantity:2,unitPrice:1500,total:3000}]};
+  const doc={reference:"OTY-123",companyName:"Otya",branchName:"Main",issuedAt:"2026-12-24T08:00:00Z",currency:"UGX",paymentMethod:"CASH",subtotal:3000,discount:0,tax:0,total:3000,items:[{name:"Cable",quantity:2,unitPrice:1500,discount:0,total:3000}]};
+  browserResponse=()=>Response.json({data:{...record,customerReceipt:{...doc,customerPhone:"private",providerReference:"private",items:[{...doc.items[0],unitCost:500}]}}});
+  const result=await readBrowserView(viewRequest(query));
+  assert.equal(result.status,200);
+  assert.deepEqual((await result.json()).data.customerReceipt,doc);
+  for (const changed of [
+    {...record,receiptStatus:"VOIDED",customerReceipt:doc},
+    {...record,paymentState:"ELECTRONIC_REVIEW",customerReceipt:doc},
+    {...record,customerReceipt:{...doc,reference:"other"}},
+    {...record,customerReceipt:{...doc,branchName:"Other"}},
+    {...record,customerReceipt:{...doc,total:3001}},
+    {...record,customerReceipt:{...doc,items:[{...doc.items[0],name:"Other"}]}},
+    {...record,customerReceipt:{...doc,items:[{...doc.items[0],discount:1}]}},
+    {...record,customerReceipt:{...doc,issuedAt:"bad"}},
+  ]){
+    browserResponse=()=>Response.json({data:changed});
+    const r=await readBrowserView(viewRequest(query));
+    assert.equal(r.status,200);
+    assert.equal((await r.json()).data.customerReceipt,undefined);
+  }
+});
+
 test.after(() => { hooks.deregister(); delete globalThis.__opointTestBindings; });
 
 test("sandbox host uses only the private Atlas binding, requires an assertion, and never creates OID cookies",async()=>{
@@ -311,3 +337,75 @@ test("rotated OID credentials survive a downstream identity or company outage", 
   }
 });
 
+
+
+test("Atlas proxy preserves bodyless upstream responses and private cache controls", async () => {
+  scope();
+  try {
+    for (const status of [204, 205, 304]) {
+      browserResponse = () => new Response(null, { status });
+      const req = new Request("https://opoint.invalid/api/otyapoint/test", {
+        method: "GET", headers: { cookie: ACCESS_COOKIE + "=synthetic" }
+      });
+      const response = await proxyOpointRequest(req, "/v1/test");
+      assert.equal(response.status, status);
+      assert.equal(await response.text(), "");
+      assert.match(response.headers.get("cache-control"), /no-store/);
+    }
+    browserResponse = () => Response.json({data: []});
+    const response = await proxyOpointRequest(new Request("https://opoint.invalid/api/otyapoint/test", {
+      method: "HEAD", headers: { cookie: ACCESS_COOKIE + "=synthetic" }
+    }), "/v1/test");
+    assert.equal(response.status, 200);
+    assert.equal(await response.text(), "");
+  } finally { scope(); }
+});
+
+
+function productWrite(query="view=products&companyId=company-a",body={sku:"PHONE-001",name:"Phone",unitOfMeasure:"piece",costAmount:1000,sellingAmount:1500},headers={}) {
+  return viewRequest(query,{method:"POST",body:JSON.stringify(body),headers:{origin:"https://opoint.invalid","sec-fetch-site":"same-origin","content-type":"application/json",...headers}});
+}
+test("catalog creation validates same-origin, strict scope, and field allowlist before accessing backend", async () => {
+  scope();
+  for (const req of [
+    productWrite("view=products&companyId=company-a",undefined,{origin:"https://evil.invalid"}),
+    productWrite("view=products&companyId=company-a&companyId=company-b"),
+    productWrite("view=finance-records&companyId=company-a"),
+    productWrite("view=products&companyId=company-a&path=/v1/staff"),
+    productWrite(undefined,{sku:"PHONE-001",name:"Phone",unitOfMeasure:"piece",costAmount:1,sellingAmount:2,companyId:"other"}),
+  ]) {
+    calls.length=0;
+    assert.ok([400,403].includes((await writeBrowserView(req)).status));
+    assert.equal(calls.length,0);
+  }
+});
+test("catalog creation denies inactive or unauthorized employees and foreign company IDs", async () => {
+  for (const [role,status,companyId] of [["CASHIER","ACTIVE","company-a"],["OWNER","SUSPENDED","company-a"],["OWNER","ACTIVE","company-b"]]) {
+    scope(role,status);
+    const response=await writeBrowserView(productWrite("view=products&companyId="+companyId));
+    assert.equal(response.status,403);
+    assert.equal(browserRequests.length,0);
+  }
+});
+test("catalog creation uses canonical API, exact company scope and projects successful response", async () => {
+  scope("MANAGER");
+  browserResponse=()=>Response.json({data:{id:"product-a",private:"not_returned"}},{status:201});
+  const response=await writeBrowserView(productWrite());
+  assert.equal(response.status,201);
+  assert.deepEqual(await response.json(),{data:{id:"product-a"}});
+  assert.equal(browserRequests.length,1);
+  const req=browserRequests[0];
+  assert.equal(new URL(req.url).pathname,"/v1/products");
+  assert.equal(new URL(req.url).searchParams.get("companyId"),"company-a");
+  assert.equal(req.headers.get("x-company-id"),"company-a");
+  assert.deepEqual(await req.json(),{sku:"PHONE-001",name:"Phone",costAmount:1000,sellingAmount:1500,unitOfMeasure:"piece"});
+});
+test("catalog creation reports duplicate SKU and ambiguous failure without upstream leakage", async () => {
+  scope();
+  for (const [status,expected,error] of [[409,409,"product_sku_already_exists"],[423,423,"company_setup_incomplete"],[500,503,"product_creation_unconfirmed"],[201,503,"product_creation_unconfirmed"]]) {
+    browserResponse=()=>Response.json({error:"private diagnostic"},{status});
+    const response=await writeBrowserView(productWrite());
+    assert.equal(response.status,expected);
+    assert.deepEqual(await response.json(),{error});
+  }
+});

@@ -15,7 +15,7 @@ async function token(settings=env,changes={}){
 
 test('default Access JWKS fetch preserves the Workers global receiver and verifies actual RSA signature',async()=>{
  const original=globalThis.fetch; let calls=0;
- globalThis.fetch=async function(url, options){if(this!==globalThis)throw new TypeError('Illegal invocation');calls++;assert.equal(url,env.ATLAS_SANDBOX_ACCESS_ISSUER+'/cdn-cgi/access/certs');assert.equal(options.redirect,'error');return Response.json({keys:[pub]});};
+ globalThis.fetch=async function(url, options){if(this!==globalThis)throw new TypeError('Illegal invocation');calls++;assert.equal(url,env.ATLAS_SANDBOX_ACCESS_ISSUER+'/cdn-cgi/access/certs');assert.equal(options.redirect,'manual');return Response.json({keys:[pub]});};
  try {assert.equal(await verifySandboxAccess(await token(),env,undefined,now),true);assert.equal(calls,1);assert.equal(await verifySandboxAccess(await token(env,{email:'wrong@example.test'}),env,undefined,now),false);assert.equal(calls,1);}finally{globalThis.fetch=original;}
 });
 test('JWKS network failure remains fail-closed; no alternate issuer, no header-only trust',async()=>{

@@ -10,6 +10,7 @@ const INVITATION_ROLES = new Set([
   "ACCOUNTANT",
   "AUDITOR",
 ]);
+const REGISTRATION_PREFIX = "registration-v1-";
 const INVITATION_TTL_MS = 48 * 60 * 60 * 1000;
 const INVITATION_EMAIL_PATH = "/internal/notifications/opoint/staff-invitation";
 const ACCOUNT_EVENT_EMAIL_PATH = "/internal/notifications/opoint/account-event";
@@ -134,7 +135,7 @@ async function notifyOpointAccountEvent(requestEnv, event) {
   }
 }
 
-function accountEventOutboxInsert(env, companyId, membershipId, event) {
+export function accountEventOutboxInsert(env, companyId, membershipId, event) {
   return env.DB.prepare(
     "INSERT INTO outbox_events (id,company_id,aggregate_type,aggregate_id,event_type,event_version,payload_json,status,attempts,available_at) VALUES (?1,?2,'STAFF_MEMBERSHIP',?3,'STAFF_ACCOUNT_EMAIL',1,?4,'PENDING',0,CURRENT_TIMESTAMP)"
   ).bind(crypto.randomUUID(), companyId, membershipId, JSON.stringify(event));
@@ -207,7 +208,8 @@ async function deliverInvitation(requestEnv, invitation, token, expiresAt) {
 }
 
 export async function handleStaffInvitationAcceptance(request, env, identity, url, requestId) {
-  if (url.pathname !== "/v1/staff/invitations/accept") return null;
+  const direct = url.pathname === "/v1/staff/registrations/claim";
+  if (!direct && url.pathname !== "/v1/staff/invitations/accept") return null;
   if (request.method !== "POST") return response({ error: "method_not_allowed", requestId }, 405, requestId);
   if (identity.emailVerified !== true || !identity.email) {
     return response({ error: "verified_account_email_required", requestId }, 403, requestId);
@@ -216,17 +218,19 @@ export async function handleStaffInvitationAcceptance(request, env, identity, ur
   const parsed = await readBody(request, 4096);
   if (parsed.error) return response({ error: parsed.error, requestId }, parsed.status, requestId);
   const token = clean(parsed.value.token, 64).toLowerCase();
-  if (!/^[a-f0-9]{64}$/.test(token)) {
+  if (direct ? Object.keys(parsed.value).length !== 0 : !/^[a-f0-9]{64}$/.test(token)) {
     return response({ error: "invalid_invitation_token", requestId }, 400, requestId);
   }
 
   const email = clean(identity.email, 254).toLowerCase();
-  const tokenDigest = await sha256Hex(token);
+  const tokenDigest = direct ? null : await sha256Hex(token);
   const invitation = await env.DB.prepare(
-    "SELECT i.id,i.company_id,i.email_normalized,i.display_name,i.branch_id,i.role_key,i.status,i.expires_at,c.status AS company_status,c.display_name AS company_name,b.status AS branch_status FROM staff_invitations i JOIN companies c ON c.id=i.company_id LEFT JOIN branches b ON b.company_id=i.company_id AND b.id=i.branch_id WHERE i.token_digest=?1 AND i.status='PENDING' LIMIT 1"
-  ).bind(tokenDigest).first();
+    "SELECT i.id,i.company_id,i.email_normalized,i.display_name,i.branch_id,i.role_key,i.status,i.expires_at,c.status AS company_status,c.display_name AS company_name,b.status AS branch_status FROM staff_invitations i JOIN companies c ON c.id=i.company_id LEFT JOIN branches b ON b.company_id=i.company_id AND b.id=i.branch_id WHERE " + (direct
+      ? "i.email_normalized=?1 AND i.id LIKE 'registration-v1-%' AND i.status='PENDING' AND (SELECT count(*) FROM staff_invitations WHERE email_normalized=?1 AND id LIKE 'registration-v1-%' AND status='PENDING')=1"
+      : "i.token_digest=?1 AND i.status='PENDING' AND i.id NOT LIKE 'registration-v1-%'") + " LIMIT 1"
+  ).bind(direct ? email : tokenDigest).first();
 
-  if (!invitation) return response({ error: "invitation_not_found_or_used", requestId }, 404, requestId);
+  if (!invitation || direct !== invitation.id.startsWith(REGISTRATION_PREFIX)) return response({ error: direct ? "registration_not_found" : "invitation_not_found_or_used", requestId }, 404, requestId);
   if (invitation.email_normalized !== email) {
     return response({ error: "invitation_email_mismatch", requestId }, 403, requestId);
   }
@@ -274,7 +278,7 @@ export async function handleStaffInvitationAcceptance(request, env, identity, ur
   try {
     await env.DB.batch([
       env.DB.prepare(
-        "INSERT INTO staff_memberships (id,company_id,branch_id,identity_subject,display_name,email,role_key,status,created_by,last_updated_by) VALUES (?1,?2,?3,?4,?5,?6,?7,'PENDING',?8,?9)"
+        "INSERT INTO staff_memberships (id,company_id,branch_id,identity_subject,display_name,email,role_key,status,created_by,last_updated_by) SELECT ?1,?2,?3,?4,?5,?6,?7,'PENDING',?8,?9 WHERE EXISTS (SELECT 1 FROM staff_invitations i JOIN companies c ON c.id=i.company_id LEFT JOIN branches b ON b.company_id=i.company_id AND b.id=i.branch_id WHERE i.id=?10 AND i.company_id=?2 AND i.status='PENDING' AND datetime(i.expires_at)>CURRENT_TIMESTAMP AND c.status IN ('SETUP','ACTIVE') AND (i.branch_id IS NULL OR b.status='ACTIVE'))"
       ).bind(
         membershipId,
         invitation.company_id,
@@ -283,8 +287,9 @@ export async function handleStaffInvitationAcceptance(request, env, identity, ur
         invitation.display_name,
         email,
         invitation.role_key,
-        "staff-invitation:" + invitation.id,
+        (direct ? "staff-registration:" : "staff-invitation:") + invitation.id,
         identity.userId,
+        invitation.id,
       ),
       membershipEventInsert(env, {
         companyId: invitation.company_id,
@@ -293,7 +298,7 @@ export async function handleStaffInvitationAcceptance(request, env, identity, ur
         previousStatus: null,
         newStatus: "PENDING",
         actorId: identity.userId,
-        reason: "Verified account redeemed email-bound staff invitation",
+        reason: direct ? "Verified employee linked management registration" : "Verified account redeemed email-bound staff invitation",
       }),
       env.DB.prepare(
         "UPDATE staff_invitations SET status='ACCEPTED',accepted_membership_id=?1,accepted_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE company_id=?2 AND id=?3 AND status='PENDING'"
@@ -305,25 +310,25 @@ export async function handleStaffInvitationAcceptance(request, env, identity, ur
         previousStatus: "PENDING",
         newStatus: "ACCEPTED",
         actorId: identity.userId,
-        reason: "Verified account redeemed an email-bound invitation; membership remains pending",
+        reason: direct ? "Verified employee linked management registration; membership remains pending" : "Verified account redeemed an email-bound invitation; membership remains pending",
       }),
       auditInsert(env, {
         companyId: invitation.company_id,
         actorId: identity.userId,
         action: "STAFF_INVITATION_ACCEPTED",
         entityId: invitation.id,
-        reason: "Verified account redeemed an email-bound invitation; membership remains pending",
+        reason: direct ? "Verified employee linked management registration; membership remains pending" : "Verified account redeemed an email-bound invitation; membership remains pending",
         requestId,
         after: { membershipId, roleKey: invitation.role_key, membershipStatus: "PENDING" },
       }),
-      accountEventOutboxInsert(env, invitation.company_id, membershipId, {
+      ...(!direct ? [accountEventOutboxInsert(env, invitation.company_id, membershipId, {
         identitySubject: identity.userId,
         eventKey: "invitation-accepted:" + invitation.id,
         eventType: "INVITATION_ACCEPTED",
         role: invitation.role_key,
         status: "PENDING",
-        companyName: invitation.company_name || "Opoint",
-      }),
+        companyName: invitation.company_name || "Otya",
+      })] : []),
     ]);
     return response({
       data: {
@@ -332,7 +337,7 @@ export async function handleStaffInvitationAcceptance(request, env, identity, ur
         roleKey: invitation.role_key,
         status: "PENDING",
       },
-      message: "Invitation accepted. The company administrator must activate your membership before you can access company operations.",
+      message: direct ? "Staff registration linked. Management must activate your access." : "Invitation accepted. The company administrator must activate your membership before you can access company operations.",
       requestId,
     }, 201, requestId);
   } catch (error) {
@@ -346,7 +351,8 @@ export async function handleStaffInvitationAcceptance(request, env, identity, ur
 
 export async function handleStaffInvitationManagement(request, env, identity, membership, url, requestId) {
   const listPath = url.pathname === "/v1/staff/invitations";
-  const createPath = listPath && request.method === "POST";
+  const direct = url.pathname === "/v1/staff/registrations" && request.method === "POST";
+  const createPath = direct || (listPath && request.method === "POST");
   const readPath = listPath && request.method === "GET";
   const revokeMatch = url.pathname.match(/^\/v1\/staff\/invitations\/([A-Za-z0-9._:-]{1,80})\/revoke$/);
   if (!createPath && !readPath && !(revokeMatch && request.method === "POST")) return null;
@@ -408,7 +414,7 @@ export async function handleStaffInvitationManagement(request, env, identity, me
       return response({ error: "pending_invitation_already_exists", requestId }, 409, requestId);
     }
 
-    const invitationId = crypto.randomUUID();
+    const invitationId = (direct ? REGISTRATION_PREFIX : "") + crypto.randomUUID();
     const token = newInvitationToken();
     const tokenDigest = await sha256Hex(token);
     const expiresAt = new Date(Date.now() + INVITATION_TTL_MS).toISOString();
@@ -438,14 +444,14 @@ export async function handleStaffInvitationManagement(request, env, identity, me
           previousStatus: null,
           newStatus: "PENDING",
           actorId: identity.userId,
-          reason: "Owner/Admin created an email-bound staff invitation",
+          reason: direct ? "Owner/Admin registered hired staff for identity linking" : "Owner/Admin created an email-bound staff invitation",
         }),
         auditInsert(env, {
           companyId,
           actorId: identity.userId,
           action: "STAFF_INVITATION_CREATED",
           entityId: invitationId,
-          reason: "Owner/Admin created an email-bound staff invitation",
+          reason: direct ? "Owner/Admin registered hired staff for identity linking" : "Owner/Admin created an email-bound staff invitation",
           requestId,
           after: { email, displayName, roleKey, branchId, expiresAt, status: "PENDING" },
         }),
@@ -457,6 +463,8 @@ export async function handleStaffInvitationManagement(request, env, identity, me
       console.error("[opoint] staff invitation creation failed", { type: error?.name || "Error" });
       return response({ error: "staff_invitation_creation_failed", requestId }, 500, requestId);
     }
+
+    if (direct) return response({ data: { id: invitationId, email, displayName, roleKey, branchId, status: "PENDING", deliveryStatus: "NOT_REQUIRED", expiresAt }, requestId }, 201, requestId);
 
     const delivery = await deliverInvitation(env, invitation, token, expiresAt);
     const deliveryStatus = delivery.ok ? "SENT" : "FAILED";
@@ -574,6 +582,10 @@ export async function handleStaffMembershipStatusManagement(request, env, identi
   }
   if (current.role_key === "ADMIN" && membership.role_key !== "OWNER") {
     return response({ error: "owner_required_to_manage_admin", requestId }, 403, requestId);
+  }
+  if (status === "ACTIVE") {
+    const employment = await env.DB.prepare("SELECT employment_status FROM employee_profiles WHERE company_id=?1 AND staff_membership_id=?2 LIMIT 1").bind(membership.company_id, targetId).first();
+    if (employment && ["SUSPENDED","TERMINATED"].includes(employment.employment_status)) return response({ error: "employment_review_required_before_access", requestId }, 409, requestId);
   }
   if (current.status === status) {
     return response({ data: { id: current.id, status }, requestId }, 200, requestId);

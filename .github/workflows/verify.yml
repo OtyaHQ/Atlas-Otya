@@ -81,6 +81,9 @@ jobs:
       - name: Verify Opoint dual-profile distribution and database ownership
         run: node --test tests/distribution-model-contract.test.mjs tests/offline-retail-architecture.test.mjs
 
+      - name: Test Access signing-key transport, rotation and staging deployment safety
+        run: node --test backend/test/sandbox-jwks-transport.test.mjs scripts/deploy-atlas-staging-auth.test.mjs
+
       - name: Test Otya Auth identity and staff authorization boundary
         run: npm run test:auth-boundary
 
@@ -142,6 +145,8 @@ jobs:
         run: node --test scripts/hybrid-payment-boundary.test.mjs
       - name: Test production backup workflow contract
         run: node --test scripts/backup-workflow-contract.test.mjs scripts/verify-staging-token.test.mjs
+      - name: Test private Atlas production dashboard deployment contract
+        run: node --test scripts/deploy-atlas-dashboard-production.test.mjs
       - name: Test checksum-gated Opoint production migrations and deployment order
         run: node --test scripts/apply-opoint-production-migrations.test.mjs scripts/deploy-opoint-production-workflow.test.mjs
 

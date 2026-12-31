@@ -1,0 +1,120 @@
+/* Atlas workspace only. The legacy entry screens and shared theme are untouched. */
+.opoint-workspace-theme .atlas-workspace-shell {display:grid;grid-template-columns:248px minmax(0,1fr);min-height:calc(100vh - 72px);max-width:1800px;margin:auto}
+.opoint-workspace-theme .atlas-workspace-shell:not(:has(.atlas-workspace-sidebar)) {grid-template-columns:1fr}
+.atlas-workspace-sidebar {min-width:0;border-right:1px solid var(--workspace-border);background:var(--workspace-bar);padding:24px 14px;align-self:stretch}
+.atlas-sidebar-company {display:grid;gap:6px;padding:13px 14px;margin-bottom:23px;background:var(--workspace-soft);border:1px solid var(--workspace-border);border-radius:12px;overflow-wrap:anywhere}
+.atlas-sidebar-company>span,.atlas-sidebar-company>small{font-size:12px;color:var(--workspace-muted);line-height:1.45}
+.atlas-sidebar-company>strong{font-size:16px;line-height:1.35;color:var(--workspace-text)}
+.atlas-workspace-nav {display:grid;gap:22px}
+.atlas-nav-group{display:grid;gap:3px}
+.atlas-nav-group>p{font-size:11px;font-weight:700;letter-spacing:.055em;text-transform:uppercase;color:var(--workspace-muted);padding:0 13px 5px}
+.atlas-nav-group>a{display:flex;align-items:center;gap:11px;min-height:46px;padding:9px 12px;color:var(--workspace-ink);border:1px solid transparent;border-radius:9px;text-decoration:none;font-size:14px;font-weight:550}
+.atlas-nav-group>a>span{flex:1;min-width:0}
+.atlas-nav-group>a:hover,.atlas-nav-group>a[aria-current="page"]{background:var(--workspace-soft);color:var(--workspace-accent)}
+.atlas-nav-group>a[aria-current="page"]{border-color:var(--workspace-control-border);font-weight:750}
+.atlas-mobile-nav{display:none}
+.opoint-workspace-theme .atlas-workspace-main{min-width:0;width:100%;max-width:1400px;padding:30px clamp(20px,3.5vw,52px);margin:0 auto}
+.atlas-breadcrumb{display:flex;align-items:center;gap:7px;font-size:12px;color:var(--workspace-muted);margin:0 0 10px}
+.atlas-workspace-main h1{font-size:clamp(26px,3vw,34px);letter-spacing:-.025em;line-height:1.2}
+.atlas-workspace-main h2{font-size:19px;line-height:1.4;letter-spacing:-.015em}
+.atlas-workspace-main h3{font-size:15px;line-height:1.45}
+.atlas-refresh{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:9px 15px;border:1px solid var(--workspace-control-border);background:var(--workspace-panel);color:var(--workspace-text);border-radius:9px;font-weight:650}
+.atlas-home{display:grid;gap:20px;min-width:0}
+.atlas-sandbox-notice{display:flex;align-items:flex-start;gap:11px;padding:14px 17px;background:var(--workspace-soft);border:1px solid var(--workspace-control-border);border-radius:12px;color:var(--workspace-ink)}
+.atlas-sandbox-notice svg{flex-shrink:0;color:var(--workspace-accent)}
+.atlas-sandbox-notice strong{font-size:14px}
+.atlas-sandbox-notice p{font-size:13px;color:var(--workspace-muted);line-height:1.5;margin-top:3px}
+.atlas-home-heading{display:flex;justify-content:space-between;align-items:center;gap:14px}
+.atlas-status{border:1px solid var(--workspace-control-border);background:var(--workspace-soft);border-radius:999px;padding:7px 13px;white-space:nowrap;color:var(--workspace-ink);font-size:12px;font-weight:700}
+.atlas-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:12px}
+.atlas-kpis article{padding:18px;display:grid;gap:8px;background:var(--workspace-panel);border:1px solid var(--workspace-border);border-radius:13px}
+.atlas-kpis span{color:var(--workspace-muted);font-weight:650;font-size:13px}
+.atlas-kpis strong{font-size:30px;line-height:1.2;font-variant-numeric:tabular-nums}
+.atlas-kpis small,.atlas-action small{font-size:12px;color:var(--workspace-muted);line-height:1.5}
+.atlas-home-card{background:var(--workspace-panel);border:1px solid var(--workspace-border);border-radius:14px;padding:20px;min-width:0}
+.atlas-action-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,275px),1fr));gap:12px;margin-top:14px}
+.atlas-action{display:flex;align-items:center;gap:11px;padding:14px;border:1px solid var(--workspace-border);border-radius:10px;min-width:0;color:var(--workspace-text);text-decoration:none}
+.atlas-action:hover{border-color:var(--workspace-accent);background:var(--workspace-soft)}
+.atlas-action>span:nth-child(2){display:grid;gap:5px;flex:1}
+.atlas-action>svg{color:var(--workspace-muted);flex-shrink:0}
+.atlas-action-icon{display:grid;place-items:center;flex-shrink:0;width:42px;height:42px;border-radius:10px;color:var(--workspace-accent);background:var(--workspace-soft)}
+.atlas-action strong{font-size:15px;font-weight:700}
+.atlas-home-details{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:14px}
+.atlas-footer{color:var(--workspace-muted);font-size:12px;margin-top:25px}
+.atlas-workspace-main table td,.atlas-workspace-main table th{font-size:13px;color:var(--workspace-text);line-height:1.55}
+.atlas-workspace-main table th{background:var(--workspace-soft);font-weight:700;text-transform:none;letter-spacing:0}
+.atlas-workspace-main table td strong{font-size:13px;color:var(--workspace-text)}
+.atlas-workspace-main table td,.atlas-workspace-main table th{padding:12px 14px;border-color:var(--workspace-border)}
+.atlas-workspace-main :is(button,select,input,a):focus-visible,.atlas-workspace-main h1:focus-visible,.atlas-workspace-nav a:focus-visible,.atlas-mobile-nav:focus-visible{outline:2px solid var(--workspace-accent);outline-offset:3px}
+.atlas-workspace-main button:disabled{opacity:.65;cursor:not-allowed}
+.atlas-workspace-main select,.atlas-workspace-main input{font-family:inherit;font-size:14px}
+@media(max-width:850px){
+ .opoint-workspace-theme .atlas-workspace-shell{grid-template-columns:minmax(0,1fr)}
+ .atlas-workspace-sidebar{padding:12px 20px;border-right:none;border-bottom:1px solid var(--workspace-border)}
+ .atlas-sidebar-company{display:none}
+ .atlas-mobile-nav{display:flex;align-items:center;gap:10px;width:100%;min-height:44px;padding:10px 13px;border:1px solid var(--workspace-control-border);background:var(--workspace-panel);color:var(--workspace-text);border-radius:9px;font-weight:700}
+ .atlas-mobile-nav svg:last-child{margin-left:auto}
+ .atlas-workspace-nav{display:none;margin-top:15px;gap:12px}
+ .atlas-workspace-nav.is-open{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr))}
+ .opoint-workspace-theme .atlas-workspace-main{padding:22px 20px}
+}
+@media(max-width:480px){
+ .atlas-home-heading{align-items:flex-start;flex-direction:column}
+ .atlas-kpis{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+ .atlas-kpis article{padding:13px}
+ .atlas-kpis strong{font-size:25px}
+ .atlas-home-card{padding:15px}
+ .opoint-workspace-theme .atlas-workspace-main{padding:18px 12px}
+ .atlas-workspace-sidebar{padding:12px}
+ .atlas-workspace-main .opoint-workspace-intro{gap:12px}
+}
+
+/* Task-first Atlas workspace. Preserve the canonical role-filtered destinations. */
+.opoint-workspace-theme .atlas-workspace-shell{grid-template-columns:224px minmax(0,1fr)}
+.atlas-workspace-sidebar{padding:20px 12px;background:var(--workspace-bar)}
+.atlas-sidebar-company{border:0;background:var(--workspace-soft);border-radius:12px;margin-bottom:22px}
+.atlas-nav-group>a{border-radius:9px;font-size:14px;min-height:48px}
+.atlas-nav-group>a[aria-current="page"]{border-color:transparent;background:var(--workspace-soft);box-shadow:inset 3px 0 var(--workspace-accent)}
+.opoint-workspace-theme .atlas-workspace-main{padding:28px clamp(20px,3.5vw,48px);max-width:1320px}
+.atlas-home{gap:24px}
+.atlas-home-heading{padding:19px 22px;border:1px solid var(--workspace-border);border-radius:16px;background:var(--workspace-panel)}
+.atlas-home-heading h2{font-size:clamp(19px,2.4vw,27px)}
+.atlas-home-heading .atlas-status{white-space:normal;max-width:100%;text-align:center}
+.atlas-setup-notice{border-color:var(--workspace-control-border)}
+.atlas-setup-notice a{display:inline-flex;min-height:44px;align-items:center;font-size:14px;font-weight:750;color:var(--workspace-accent);text-decoration:underline}
+.atlas-quick-actions{padding:0;border:0;background:transparent}
+.atlas-quick-actions>h2{font-size:21px;letter-spacing:-.02em}
+.atlas-action-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,235px),1fr));gap:12px}
+.atlas-action{min-height:90px;padding:16px;background:var(--workspace-panel);border-radius:14px}
+.atlas-action-icon{width:46px;height:46px;border-radius:11px}
+.atlas-action strong{font-size:16px}
+.atlas-action small{font-size:13px}
+.atlas-kpis article{border-radius:14px;padding:16px}
+.atlas-kpis strong{font-size:clamp(24px,3vw,32px)}
+.atlas-home-details .atlas-home-card{border-radius:14px}
+.atlas-workspace-main :is(input,select,button){min-height:44px}
+.atlas-workspace-main input[type="checkbox"],.atlas-workspace-main input[type="radio"]{min-height:0}
+@media(max-width:850px){
+ .opoint-workspace-theme .atlas-workspace-shell{grid-template-columns:minmax(0,1fr)}
+ .atlas-workspace-sidebar{padding:10px 16px}
+ .atlas-workspace-nav.is-open{grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr))}
+ .opoint-workspace-theme .atlas-workspace-main{padding:20px 16px}
+ .atlas-home-heading{padding:16px}
+}
+@media(max-width:640px){
+ .atlas-home{gap:18px}
+ .atlas-action-grid{grid-template-columns:1fr;gap:9px}
+ .atlas-action{min-height:74px;padding:12px}
+ .atlas-home-details{grid-template-columns:1fr}
+ .atlas-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .atlas-kpis article{padding:12px}
+ .opoint-workspace-theme .opoint-workspace-account .atlas-account-email{font-size:12px;order:-1}
+ .atlas-workspace-main :is(input,select){max-width:100%;font-size:16px}
+}
+@media(max-width:340px){.atlas-kpis{grid-template-columns:1fr}}
+
+/* Responsive onboarding cards use the same theme tokens as the rest of Atlas. */
+.atlas-onboarding-stages{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,170px),1fr));gap:12px;margin:0 0 24px}
+.atlas-onboarding-stages article{display:grid;align-content:start;gap:8px;min-width:0;padding:16px;border:1px solid var(--workspace-border);border-radius:12px;background:var(--workspace-soft);color:var(--workspace-text)}
+.atlas-onboarding-stages span,.atlas-onboarding-stages small{color:var(--workspace-muted);font-size:13px;line-height:1.5}
+.atlas-onboarding-stages a{display:inline-flex;align-items:center;min-height:44px;color:var(--workspace-accent);font-weight:650;overflow-wrap:anywhere}

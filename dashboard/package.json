@@ -35,6 +35,7 @@
   "type": "module",
   "overrides": {
     "postcss": "8.5.32",
-    "fflate": "0.8.3"
+    "fflate": "0.8.3",
+    "ws": "8.23.4"
   }
 }

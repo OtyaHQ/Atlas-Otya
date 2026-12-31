@@ -13,11 +13,11 @@ export default function AcceptStaffInvitation() {
   const [error, setError] = useState("");
   const [accepted, setAccepted] = useState(false);
 
-  async function submit(event: FormEvent<HTMLFormElement>) {
+  async function submit(event: FormEvent<HTMLFormElement>, direct = false) {
     event.preventDefault();
     if (inFlight.current || accepted) return;
     const normalized = token.trim().toLowerCase();
-    if (!/^[a-f0-9]{64}$/.test(normalized)) {
+    if (!direct && !/^[a-f0-9]{64}$/.test(normalized)) {
       setError("Enter the complete 64-character invitation code from your invitation email.");
       return;
     }
@@ -26,18 +26,18 @@ export default function AcceptStaffInvitation() {
     setBusy(true);
     setError("");
     try {
-      const response = await fetch("/api/otyapoint/workforce/invitations/accept", {
+      const response = await fetch(direct ? "/api/otyapoint/workforce/registrations/claim" : "/api/otyapoint/workforce/invitations/accept", {
         method: "POST",
         credentials: "same-origin",
         cache: "no-store",
         signal: AbortSignal.timeout(15000),
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ token: normalized }),
+        body: JSON.stringify(direct ? {} : { token: normalized }),
       });
       const result: unknown = await response.json().catch(() => null);
       const feedback = invitationFeedback(response.status, result);
       if (feedback.kind === "sign-in") {
-        window.location.assign("/workspace/sign-in");
+        window.location.assign("/workspace/sign-in?intent=invitation");
         return;
       }
       if (feedback.kind !== "accepted") {
@@ -58,20 +58,23 @@ export default function AcceptStaffInvitation() {
     <main className="opoint-workspace-theme" data-appearance={appearance} style={page}>
       <section className="opoint-auth-card" style={card}>
         <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: 18 }}><WorkspaceAppearanceControl/></div>
-        <div style={brandRow}><img src="/otya-master-icon.png" alt="" width={42} height={42} className="opoint-workspace-brand-mark"/><div><div style={brand}>Atlas</div><div style={subtitle}>STAFF INVITATION</div></div></div>
+        <div style={brandRow}><img src="/otya-master-icon.png" alt="" width={42} height={42} className="opoint-workspace-brand-mark"/><div><div style={brand}>Atlas</div><div style={subtitle}>STAFF ACCESS</div></div></div>
         <p style={eyebrow}>COMPANY WORKSPACE ACCESS</p>
         {accepted ? (
           <>
-            <h1 style={heading}>Invitation accepted</h1>
-            <p style={muted}>Your invitation has been accepted and your company membership is now pending. You will be able to access company operations only after an Owner or Administrator activates your membership.</p>
+            <h1 style={heading}>Staff account linked</h1>
+            <p style={muted}>Your staff account has been linked and your company membership is now pending. You will be able to access company operations only after an Owner or Administrator activates your membership.</p>
             <a href="/workspace" style={primaryLink}>Return to workspace</a>
           </>
         ) : (
           <>
-            <h1 style={heading}>Accept your invitation</h1>
-            <p style={muted}>Sign in with the verified Otya Account email address that received the invitation. Paste the one-time code from the invitation email below.</p>
+            <h1 style={heading}>Link staff registration</h1>
+            <p style={muted}>Sign in using the verified email management registered for you. You do not need an invitation code.</p>
+            <p style={muted}><a href="/workspace/sign-in?intent=invitation" style={secondaryLink}>Sign in first</a></p>
             {error && <div role="alert" style={errorBox}>{error}</div>}
-            <form onSubmit={submit} style={form} aria-busy={busy}>
+            <form onSubmit={(event) => void submit(event, true)} style={form} aria-busy={busy}><button type="submit" disabled={busy} style={primaryButton}>{busy ? "Checking…" : "Link my staff account"}</button></form>
+            <details style={{ marginTop: 20 }}><summary>Have an older invitation code?</summary>
+            <form onSubmit={(event) => void submit(event)} style={form} aria-busy={busy}>
               <label htmlFor="invitation-token" style={label}>Invitation code</label>
               <input
                 id="invitation-token"
@@ -91,8 +94,8 @@ export default function AcceptStaffInvitation() {
                 style={input}
               />
               <button type="submit" disabled={busy} style={primaryButton}>{busy ? "Verifying invitation…" : "Accept invitation"}</button>
-            </form>
-            <p style={footnote}>For security, an invitation can only be accepted by the verified Otya Account email address it was sent to. Acceptance does not activate staff access; the company Owner or Administrator must do that separately.</p>
+            </form></details>
+            <p style={footnote}>Only the verified account registered by management can be linked. Management must activate staff access separately.</p>
           </>
         )}
         <a href="/workspace" style={secondaryLink}>Back to Atlas</a>

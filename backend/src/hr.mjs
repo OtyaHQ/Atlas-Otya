@@ -1,4 +1,5 @@
 import { readJsonObject as readBody } from "./http-input.mjs";
+import { accountEventOutboxInsert } from "./staff-invitations.mjs";
 
 const HR_ROLES = new Set(["OWNER", "ADMIN"]);
 const EMPLOYMENT_TYPES = new Set(["PERMANENT", "FIXED_TERM", "CASUAL", "CONTRACTOR", "INTERN"]);
@@ -57,7 +58,7 @@ function reasonText(body) {
   const reason = clean(body?.reason, 300);
   return reason.length >= 4 ? reason : "";
 }
-async function audit(env, companyId, actorId, action, entityType, entityId, requestId, before, after) {
+function audit(env, companyId, actorId, action, entityType, entityId, requestId, before, after) {
   return env.DB.prepare(
     "INSERT INTO audit_events (id,company_id,actor_id,action,entity_type,entity_id,request_id,before_state_json,after_state_json) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)",
   ).bind(
@@ -176,11 +177,12 @@ export async function handleHrRoutes(request, env, identity, membership, url, re
     if (body.hireDate !== undefined && hireDate === undefined) return json({ error: "invalid_hire_date", requestId }, 400, requestId);
     if (workPhone === undefined || workEmail === undefined) return json({ error: "invalid_work_contact", requestId }, 400, requestId);
     const staff = await env.DB.prepare(
-      "SELECT id,status,role_key,display_name FROM staff_memberships WHERE company_id=?1 AND id=?2 LIMIT 1",
+      "SELECT id,status,role_key,display_name,identity_subject FROM staff_memberships WHERE company_id=?1 AND id=?2 LIMIT 1",
     ).bind(companyId, staffMembershipId).first();
     if (!staff || !["ACTIVE", "PENDING"].includes(staff.status)) {
       return json({ error: "active_or_pending_company_membership_required", requestId }, 409, requestId);
     }
+    if (membership.role_key !== "OWNER" && ["OWNER","ADMIN"].includes(staff.role_key)) return json({ error: "owner_required_for_privileged_employee", requestId }, 403, requestId);
     const existing = await env.DB.prepare(
       "SELECT id FROM employee_profiles WHERE company_id=?1 AND staff_membership_id=?2 LIMIT 1",
     ).bind(companyId, staffMembershipId).first();
@@ -218,9 +220,11 @@ export async function handleHrRoutes(request, env, identity, membership, url, re
     const reason = reasonText(body);
     if (!reason) return json({ error: "reason_required", requestId }, 400, requestId);
     const current = await env.DB.prepare(
-      "SELECT ep.*,sm.status AS membership_status,sm.role_key FROM employee_profiles ep JOIN staff_memberships sm ON sm.company_id=ep.company_id AND sm.id=ep.staff_membership_id WHERE ep.company_id=?1 AND ep.id=?2 LIMIT 1",
+      "SELECT ep.*,sm.status AS membership_status,sm.role_key,sm.identity_subject FROM employee_profiles ep JOIN staff_memberships sm ON sm.company_id=ep.company_id AND sm.id=ep.staff_membership_id WHERE ep.company_id=?1 AND ep.id=?2 LIMIT 1",
     ).bind(companyId, employeeId).first();
     if (!current) return json({ error: "employee_profile_not_found", requestId }, 404, requestId);
+    if (membership.role_key !== "OWNER" && ["OWNER","ADMIN"].includes(current.role_key)) return json({ error: "owner_required_for_privileged_employee", requestId }, 403, requestId);
+    if (current.identity_subject === actorId && ["SUSPENDED","ON_LEAVE","TERMINATED"].includes(clean(body.employmentStatus, 24).toUpperCase())) return json({ error: "self_employment_status_change_forbidden", requestId }, 403, requestId);
     const nextStatus = body.employmentStatus === undefined
       ? current.employment_status : clean(body.employmentStatus, 24).toUpperCase();
     const employmentType = body.employmentType === undefined
@@ -241,7 +245,9 @@ export async function handleHrRoutes(request, env, identity, membership, url, re
     if (!EMPLOYMENT_TRANSITIONS[current.employment_status]?.has(nextStatus) && current.employment_status !== nextStatus) {
       return json({ error: "employment_status_transition_not_allowed", requestId }, 409, requestId);
     }
-    if (nextStatus === "ACTIVE" && (!hireDate || current.membership_status !== "ACTIVE")) {
+    // Existing suspended employment is reviewed first; membership is restored separately.
+    const reviewedReturn = ["SUSPENDED", "ON_LEAVE", "ACTIVE"].includes(current.employment_status) && current.membership_status === "SUSPENDED";
+    if (nextStatus === "ACTIVE" && (!hireDate || (current.membership_status !== "ACTIVE" && !reviewedReturn))) {
       return json({ error: "active_employment_requires_hire_date_and_active_membership", requestId }, 409, requestId);
     }
     if (nextStatus === "TERMINATED") {
@@ -281,13 +287,17 @@ export async function handleHrRoutes(request, env, identity, membership, url, re
       statements.push(env.DB.prepare(
         "UPDATE employee_assignments SET status='SUSPENDED' WHERE company_id=?1 AND employee_profile_id=?2 AND status='ACTIVE'",
       ).bind(companyId, employeeId));
-      if (nextStatus === "SUSPENDED" && current.membership_status === "ACTIVE") {
+      if (nextStatus === "SUSPENDED" && ["ACTIVE","PENDING"].includes(current.membership_status)) {
         statements.push(env.DB.prepare(
-          "UPDATE staff_memberships SET status='SUSPENDED',last_updated_by=?1 WHERE company_id=?2 AND id=?3 AND status='ACTIVE'",
-        ).bind(actorId, companyId, current.staff_membership_id));
+          "UPDATE staff_memberships SET status='SUSPENDED',last_updated_by=?1 WHERE company_id=?2 AND id=?3 AND status=?4",
+        ).bind(actorId, companyId, current.staff_membership_id, current.membership_status));
         statements.push(env.DB.prepare(
-          "INSERT INTO staff_membership_events (id,company_id,staff_membership_id,event_type,previous_status,new_status,actor_id,reason) VALUES (?1,?2,?3,'SUSPENDED','ACTIVE','SUSPENDED',?4,?5)",
-        ).bind(crypto.randomUUID(), companyId, current.staff_membership_id, actorId, "Employment suspended: " + reason));
+          "INSERT INTO staff_membership_events (id,company_id,staff_membership_id,event_type,previous_status,new_status,actor_id,reason) VALUES (?1,?2,?3,'SUSPENDED',?4,'SUSPENDED',?5,?6)",
+        ).bind(crypto.randomUUID(), companyId, current.staff_membership_id, current.membership_status, actorId, "Employment suspended: " + reason));
+        statements.push(accountEventOutboxInsert(env, companyId, current.staff_membership_id, {
+          identitySubject: current.identity_subject, eventKey: "hr-membership:" + employeeId + ":suspended:" + requestId,
+          eventType: "MEMBERSHIP_SUSPENDED", role: current.role_key, status: "SUSPENDED", companyName: "Otya",
+        }));
       }
     }
     if (nextStatus === "TERMINATED") {
@@ -301,6 +311,10 @@ export async function handleHrRoutes(request, env, identity, membership, url, re
         statements.push(env.DB.prepare(
           "INSERT INTO staff_membership_events (id,company_id,staff_membership_id,event_type,previous_status,new_status,actor_id,reason) VALUES (?1,?2,?3,'REVOKED',?4,'REVOKED',?5,?6)",
         ).bind(crypto.randomUUID(), companyId, current.staff_membership_id, current.membership_status, actorId, "Employment terminated: " + reason));
+        statements.push(accountEventOutboxInsert(env, companyId, current.staff_membership_id, {
+          identitySubject: current.identity_subject, eventKey: "hr-membership:" + employeeId + ":revoked:" + requestId,
+          eventType: "MEMBERSHIP_REVOKED", role: current.role_key, status: "REVOKED", companyName: "Otya",
+        }));
       }
     }
     statements.push(audit(env, companyId, actorId, "HR_EMPLOYMENT_STATUS_CHANGED", "EMPLOYEE_PROFILE", employeeId, requestId, previous, { ...after, reason }));
@@ -311,7 +325,7 @@ export async function handleHrRoutes(request, env, identity, membership, url, re
           id: employeeId,
           ...after,
           membershipAccess: nextStatus === "TERMINATED" ? "REVOKED"
-            : nextStatus === "SUSPENDED" && current.membership_status === "ACTIVE" ? "SUSPENDED"
+            : nextStatus === "SUSPENDED" && ["ACTIVE","PENDING"].includes(current.membership_status) ? "SUSPENDED"
             : current.membership_status,
           accessNote: nextStatus === "ON_LEAVE"
             ? "Work assignments are suspended; account access remains governed separately."

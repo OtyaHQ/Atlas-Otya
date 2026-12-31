@@ -47,7 +47,7 @@ jobs:
         shell: bash
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
-          CLOUDFLARE_API_TOKEN: ${{ secrets.OTYAPOINT_BACKUP_CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.ATLAS_PRODUCTION_D1_BACKUP_TOKEN }}
         run: |
           set -euo pipefail
           [[ "$CLOUDFLARE_ACCOUNT_ID" =~ ^[a-f0-9]{32}$ ]] || {
@@ -55,7 +55,7 @@ jobs:
             exit 1
           }
           test -n "$CLOUDFLARE_API_TOKEN" || {
-            echo "::error::Configure the dedicated OTYAPOINT_BACKUP_CLOUDFLARE_API_TOKEN in the production GitHub Environment."
+            echo "::error::Configure the dedicated ATLAS_PRODUCTION_D1_BACKUP_TOKEN in the production GitHub Environment."
             exit 1
           }
           node --input-type=module - <<'NODE'
@@ -75,89 +75,31 @@ jobs:
       - name: Verify the runner provides AWS CLI
         run: aws --version
 
+      - name: Verify restricted R2 backup credentials before exporting
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.OTYAPOINT_BACKUP_R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.OTYAPOINT_BACKUP_R2_SECRET_ACCESS_KEY }}
+        run: bash scripts/verify-backup-r2.sh preflight
+
       - name: Export a consistent D1 SQL snapshot
         id: export
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
-          CLOUDFLARE_API_TOKEN: ${{ secrets.OTYAPOINT_BACKUP_CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.ATLAS_PRODUCTION_D1_BACKUP_TOKEN }}
         run: node scripts/export-d1-backup.mjs
 
       - name: Upload the snapshot to private R2 and verify its checksum
         shell: bash
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
-          CLOUDFLARE_API_TOKEN: ${{ secrets.OTYAPOINT_BACKUP_CLOUDFLARE_API_TOKEN }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.OTYAPOINT_BACKUP_R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.OTYAPOINT_BACKUP_R2_SECRET_ACCESS_KEY }}
           BACKUP_FILE: ${{ steps.export.outputs.backup_file }}
           BACKUP_OBJECT_KEY: ${{ steps.export.outputs.object_key }}
           EXPECTED_SHA256: ${{ steps.export.outputs.sha256 }}
           EXPECTED_BYTES: ${{ steps.export.outputs.bytes }}
-        run: |
-          set -euo pipefail
-          test -n "$CLOUDFLARE_ACCOUNT_ID"
-          test -n "$CLOUDFLARE_API_TOKEN"
-          test -f "$BACKUP_FILE"
-          test -n "$BACKUP_OBJECT_KEY"
-          test -n "$EXPECTED_SHA256"
-          test -n "$EXPECTED_BYTES"
-          umask 077
-          [[ "$EXPECTED_SHA256" =~ ^[a-f0-9]{64}$ ]]
-          [[ "$EXPECTED_BYTES" =~ ^[1-9][0-9]*$ ]]
-          test "$(sha256sum "$BACKUP_FILE" | cut -d ' ' -f1)" = "$EXPECTED_SHA256" || {
-            echo "::error::SQL export changed before R2 upload (checksum mismatch)."
-            exit 1
-          }
-          test "$(wc -c < "$BACKUP_FILE" | tr -d ' ')" = "$EXPECTED_BYTES" || {
-            echo "::error::SQL export changed before R2 upload (size mismatch)."
-            exit 1
-          }
-
-          OBJECT_PATH="otyapoint-backups/$BACKUP_OBJECT_KEY"
-          VERIFY_FILE="$RUNNER_TEMP/otyapoint-d1-verify-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.sql"
-
-          # Bucket-scoped Cloudflare R2 tokens use S3 authentication rather than
-          # Wrangler's account-level R2 REST object API.
-          AWS_ACCESS_KEY_ID="$(node --input-type=module - <<'NODE'
-          const account = process.env.CLOUDFLARE_ACCOUNT_ID;
-          if (!/^[a-f0-9]{32}$/.test(account)) throw new Error('Invalid Cloudflare account ID');
-          const response = await fetch('https://api.cloudflare.com/client/v4/accounts/' + account + '/tokens/verify', {
-            headers: { Authorization: 'Bearer ' + process.env.CLOUDFLARE_API_TOKEN },
-            signal: AbortSignal.timeout(15000),
-            redirect: 'error'
-          });
-          const body = await response.json().catch(() => null);
-          if (!response.ok || body?.success !== true || body?.result?.status !== 'active' ||
-              !/^[a-f0-9]{32}$/.test(body?.result?.id || '')) {
-            throw new Error('Backup account token verification failed');
-          }
-          process.stdout.write(body.result.id);
-          NODE
-          )"
-          AWS_SECRET_ACCESS_KEY="$(printf '%s' "$CLOUDFLARE_API_TOKEN" | sha256sum | cut -d ' ' -f1)"
-          echo "::add-mask::$AWS_SECRET_ACCESS_KEY"
-          export AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY
-          unset AWS_SESSION_TOKEN AWS_SECURITY_TOKEN AWS_PROFILE
-          export AWS_DEFAULT_REGION=auto AWS_EC2_METADATA_DISABLED=true
-          export AWS_REQUEST_CHECKSUM_CALCULATION=WHEN_REQUIRED AWS_RESPONSE_CHECKSUM_VALIDATION=WHEN_REQUIRED
-          R2_ENDPOINT="https://$CLOUDFLARE_ACCOUNT_ID.r2.cloudflarestorage.com"
-
-          aws --endpoint-url "$R2_ENDPOINT" s3 cp "$BACKUP_FILE" "s3://$OBJECT_PATH" \
-            --content-type application/sql --only-show-errors --no-progress
-          aws --endpoint-url "$R2_ENDPOINT" s3 cp "s3://$OBJECT_PATH" "$VERIFY_FILE" \
-            --only-show-errors --no-progress
-          unset AWS_SECRET_ACCESS_KEY AWS_ACCESS_KEY_ID
-
-          ACTUAL_SHA256="$(sha256sum "$VERIFY_FILE" | cut -d ' ' -f1)"
-          ACTUAL_BYTES="$(wc -c < "$VERIFY_FILE" | tr -d ' ')"
-          test "$ACTUAL_SHA256" = "$EXPECTED_SHA256" || {
-            echo "::error::R2 read-back SHA-256 does not match the source export."
-            exit 1
-          }
-          test "$ACTUAL_BYTES" = "$EXPECTED_BYTES" || {
-            echo "::error::R2 read-back byte count does not match the source export."
-            exit 1
-          }
-
-          echo "Verified private R2 backup: $OBJECT_PATH ($ACTUAL_BYTES bytes; SHA-256 $ACTUAL_SHA256)."
+        run: bash scripts/verify-backup-r2.sh verify
 
       - name: Rehearse verified snapshot locally (optional)
         if: inputs.rehearse_restore == true

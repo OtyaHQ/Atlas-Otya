@@ -1,0 +1,82 @@
+name: Deploy Atlas staging authentication repair
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: 'Type DEPLOY-STAGING-AUTH to deploy code only; no database migration'
+        required: true
+        type: string
+      expected_version:
+        description: 'Exact current private Atlas API staging version UUID'
+        required: true
+        type: string
+      key_mode:
+        description: 'Live-only disables the emergency snapshot; emergency-snapshot is limited to six hours'
+        required: true
+        type: choice
+        default: live-only
+        options:
+          - live-only
+          - emergency-snapshot
+
+permissions:
+  contents: read
+
+concurrency:
+  group: atlas-api-staging
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID || secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '22.23.4'
+          package-manager-cache: false
+      - name: Require explicit authority
+        env:
+          CONFIRM: ${{ inputs.confirm }}
+        run: test "$CONFIRM" = DEPLOY-STAGING-AUTH
+      - name: Prove authentication and isolation contracts
+        run: |
+          node --test backend/test/sandbox-jwks-transport.test.mjs scripts/deploy-atlas-staging-auth.test.mjs
+          npm --prefix backend run check
+          npm --prefix backend test
+      - name: Verify dedicated staging API token
+        env:
+          CLOUDFLARE_API_TOKEN_STAGING: ${{ secrets.CLOUDFLARE_API_TOKEN_STAGING_API }}
+        run: node scripts/verify-staging-token.mjs
+      - name: Bundle without deploying
+        run: npx --yes wrangler@4.173.1 deploy --dry-run --config wrangler.opoint-staging.toml
+      - name: Verify exact private Worker and fetch current trusted keys
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_STAGING_API }}
+          EXPECTED_VERSION: ${{ inputs.expected_version }}
+          KEY_MODE: ${{ inputs.key_mode }}
+          BASELINE_FILE: ${{ runner.temp }}/atlas-staging-auth-baseline.json
+        run: node scripts/deploy-atlas-staging-auth.mjs prepare
+      - name: Deploy only staging API with explicitly selected key mode
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_STAGING_API }}
+        run: |
+          set -euo pipefail
+          test -n "$ATLAS_JWKS_SNAPSHOT"
+          npx --yes wrangler@4.173.1 deploy --config wrangler.opoint-staging.toml --var "ATLAS_SANDBOX_ACCESS_JWKS_SNAPSHOT:$ATLAS_JWKS_SNAPSHOT"
+      - name: Verify private hostname, unchanged bindings, flags and new version
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_STAGING_API }}
+          BASELINE_FILE: ${{ runner.temp }}/atlas-staging-auth-baseline.json
+        run: node scripts/deploy-atlas-staging-auth.mjs verify
+      - name: Remove temporary baseline
+        if: always()
+        run: rm -f "$RUNNER_TEMP/atlas-staging-auth-baseline.json"
+

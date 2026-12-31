@@ -27,6 +27,7 @@ import { handleFinanceRoutes } from "./finance.mjs";
 import { readJsonObject as readJson } from "./http-input.mjs";
 
 const REQUIRED_TABLES = [
+  "customer_receipt_owners", "cash_session_control_events", "expense_review_events",
   "companies", "branches", "staff_memberships", "company_creation_requests", "idempotency_records",
   "inventory_locations", "ledger_accounts", "cash_accounts", "products", "product_categories",
   "customers", "suppliers", "stock_movements", "sales", "sale_lines", "sale_payments",
@@ -45,9 +46,11 @@ const REQUIRED_TABLES = [
   "compliance_obligations", "compliance_obligation_events", "governance_document_events",
 ];
 const REQUIRED_INDEXES = [
+  "idx_customer_receipt_owner_subject", "stock_transfer_one_movement_per_side",
   "idx_reconciliation_company_branch_type_date_without_provider",
 ];
 const REQUIRED_GUARDS = [
+  "customer_receipt_owner_insert_guard", "customer_receipt_owners_immutable", "customer_receipt_owners_retained", "cash_session_control_insert_guard", "cash_session_control_apply", "cash_session_control_no_update", "cash_session_control_no_delete", "expense_review_insert_guard", "expense_review_apply", "expense_review_no_update", "expense_review_no_delete", "expense_reviewed_record_no_update", "expense_record_authority_guard", "stock_transfer_movement_guard",
   "companies_single_company_guard", "branches_one_active_primary_per_company", "branch_primary_status_guard",
   "journal_entry_branch_company_insert", "journal_entry_branch_company_update", "journal_entry_branch_delete_guard", "journal_entry_branch_identity_update_guard",
   "trg_journal_post_balance_guard",
@@ -687,7 +690,7 @@ async function handle(request, env) {
       const missingTables = REQUIRED_TABLES.filter(name => !names.has(name));
       const missingGuards = REQUIRED_GUARDS.filter(name => !names.has(name));
       const missingIndexes = REQUIRED_INDEXES.filter(name => !names.has(name));
-      const requiredMigrations = ["0001_opoint_core", "0002_operational_hardening", "0003_financial_integrity_guards", "0004_staff_work_assignments", "0005_enterprise_automation", "0006_message_capture_and_receipts", "0007_provider_operator_access", "0008_staff_invitations", "0009_cash_session_lifecycle", "0010_provider_float_integrity", "0011_single_company_guard", "0012_branch_operations_metadata", "0013_company_governance_compliance", "0014_journal_branch_scope", "0015_reconciliation_null_provider_scope"];
+      const requiredMigrations = ["0001_opoint_core", "0002_operational_hardening", "0003_financial_integrity_guards", "0004_staff_work_assignments", "0005_enterprise_automation", "0006_message_capture_and_receipts", "0007_provider_operator_access", "0008_staff_invitations", "0009_cash_session_lifecycle", "0010_provider_float_integrity", "0011_single_company_guard", "0012_branch_operations_metadata", "0013_company_governance_compliance", "0014_journal_branch_scope", "0015_reconciliation_null_provider_scope", "0016_customer_receipt_owners", "0017_operations_control_events"];
       const missingMigrations = requiredMigrations.filter(name => !migrationNames.has(name));
       const ready = missingTables.length === 0 && missingGuards.length === 0 && missingIndexes.length === 0 && missingMigrations.length === 0;
       return json({ service: "Opoint", status: ready ? "ready" : "schema_not_ready", schemaReady: ready, requestId }, ready ? 200 : 503, requestId);
