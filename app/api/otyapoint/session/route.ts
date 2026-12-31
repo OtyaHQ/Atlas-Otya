@@ -1,5 +1,7 @@
 import {
   getOtyaSession,
+  getOtyaWorkerBindings,
+  usesSandboxAccess,
   jsonResponse,
 } from "@/lib/server/otya-runtime";
 
@@ -16,7 +18,8 @@ export async function GET(request: Request): Promise<Response> {
   }
   if (!result.authenticated) {
     const headers = new Headers(result.cookieHeaders);
-    return jsonResponse({ ok: true, authenticated: false }, 200, headers);
+    const sandboxAccess = usesSandboxAccess(request,await getOtyaWorkerBindings(request));
+    return jsonResponse({ ok: true, authenticated: false, sandboxAccess }, 200, headers);
   }
 
   return jsonResponse({
@@ -24,6 +27,7 @@ export async function GET(request: Request): Promise<Response> {
     authenticated: true,
     user: result.session.identity,
     sandbox: result.session.sandbox === true,
+    sandboxAccess: result.session.sandboxAccess === true,
     memberships: result.session.memberships,
     ownerBootstrapAllowed: result.session.ownerBootstrapAllowed === true,
   }, 200, result.session.cookieHeaders);

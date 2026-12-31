@@ -7,14 +7,16 @@ import { signInFeedback } from "./sign-in-feedback";
 
 export default function OtyaOtpSignIn() {
   const appearance = useWorkspaceAppearance();
+  const [staging, setStaging] = useState(false);
   const [sandbox, setSandbox] = useState(false);
   const [sandboxError, setSandboxError] = useState(false);
   useEffect(() => {
     if (window.location.hostname !== "atlas-staging.otya.site") return;
+    setStaging(true);
     setSandbox(true);
     let cancelled=false;
     fetch("/api/otyapoint/session",{credentials:"same-origin",cache:"no-store",signal:AbortSignal.timeout(15000)})
-      .then(async response => {const value=await response.json();if(cancelled)return;if(response.ok&&value?.authenticated===true&&value?.sandbox===true)window.location.replace("/workspace");else setSandboxError(true);})
+      .then(async response => {const value=await response.json();if(cancelled)return;if(response.ok&&value?.authenticated===true&&value?.sandbox===true)window.location.replace("/workspace");else if(response.ok&&value?.sandboxAccess===false)setSandbox(false);else setSandboxError(true);})
       .catch(()=>{if(!cancelled)setSandboxError(true);});
     return ()=>{cancelled=true;};
   },[]);
@@ -123,7 +125,7 @@ export default function OtyaOtpSignIn() {
           <img src="/otya-master-icon.png" alt="" width={42} height={42} className="opoint-workspace-brand-mark"/>
           <div>
             <div style={brand}>Atlas</div>
-            <div style={subtitle}>BUSINESS WORKSPACE</div>
+            <div style={subtitle}>{staging ? "STAGING — TEST DATA ONLY" : "BUSINESS WORKSPACE"}</div>
           </div>
         </div>
         <p style={eyebrow}>SECURE STAFF ACCESS</p>

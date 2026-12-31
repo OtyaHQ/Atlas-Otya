@@ -16,7 +16,7 @@ export async function POST(request: Request): Promise<Response> {
 
   const refreshToken = readCookie(request, REFRESH_COOKIE);
   if (refreshToken) {
-    const bindings = await getOtyaWorkerBindings();
+    const bindings = await getOtyaWorkerBindings(request);
     if (!bindings?.OTYA_ID) {
       return jsonResponse({ error: "identity_service_unavailable" }, 503);
     }
