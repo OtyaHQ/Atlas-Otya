@@ -191,9 +191,8 @@ class AtlasStaffApi {
       return null;
     }
     final issued = doc['issuedAt'] as String;
-    if (!RegExp(
-          r'^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z?$',
-        ).hasMatch(issued) ||
+    if (!RegExp(r'^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z?$')
+            .hasMatch(issued) ||
         DateTime.tryParse(issued) == null) {
       return null;
     }
@@ -225,8 +224,7 @@ class AtlasStaffApi {
     var grossSum = 0;
     var discountSum = 0;
     for (final row in raw) {
-      if (row is! Map<String, dynamic> ||
-          !_receiptText(row['name'], 300)) {
+      if (row is! Map<String, dynamic> || !_receiptText(row['name'], 300)) {
         return null;
       }
       final qty = row['quantity'];
@@ -258,7 +256,12 @@ class AtlasStaffApi {
     for (final row in transactionItems) {
       if (row is! Map<String, dynamic>) return null;
       expected.add(
-        jsonEncode([row['name'], row['quantity'], row['unitPrice'], row['total']]),
+        jsonEncode([
+          row['name'],
+          row['quantity'],
+          row['unitPrice'],
+          row['total'],
+        ]),
       );
     }
     fingerprints.sort();

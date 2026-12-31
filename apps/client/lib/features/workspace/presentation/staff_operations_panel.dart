@@ -424,7 +424,8 @@ class _StaffOperationsPanelState extends State<StaffOperationsPanel> {
         message = 'Recorded transaction loaded. Review its current details.';
       } catch (_) {
         if (!mounted) return;
-        message = 'Sale recorded. Verify its current details before releasing goods.';
+        message =
+            'Sale recorded. Verify its current details before releasing goods.';
         revealTransactionDetails();
       }
     } on AtlasStaffFailure catch (e) {
