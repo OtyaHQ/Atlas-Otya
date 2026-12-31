@@ -43,6 +43,7 @@ class _WorkspaceAccessGateState extends State<WorkspaceAccessGate> {
       companyName: selected.companyName,
       role: selected.role,
       email: widget.session.email,
+      identitySubject: widget.session.userId,
       authRepository: widget.authRepository,
       memberships: memberships,
       selectedCompanyId: selected.companyId,
@@ -374,3 +375,4 @@ class BrowserSessionPendingScreen extends StatelessWidget {
     );
   }
 }
+

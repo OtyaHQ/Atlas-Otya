@@ -3,6 +3,8 @@ import 'package:material_ui/material_ui.dart';
 import '../../../app/otya_brand.dart';
 import '../../auth/data/oid_auth_repository.dart';
 import '../domain/workspace_section.dart';
+import '../data/atlas_staff_api.dart';
+import 'staff_operations_panel.dart';
 
 class WorkspaceShell extends StatefulWidget {
   const WorkspaceShell({
@@ -14,12 +16,14 @@ class WorkspaceShell extends StatefulWidget {
     required this.selectedCompanyId,
     required this.onCompanyChanged,
     required this.onSignOut,
+    this.identitySubject = "",
     super.key,
   });
 
   final String companyName;
   final String role;
   final String email;
+  final String identitySubject;
   final OpointSessionRepository authRepository;
   final List<OpointMembership> memberships;
   final String selectedCompanyId;
@@ -33,13 +37,21 @@ class WorkspaceShell extends StatefulWidget {
 class _WorkspaceShellState extends State<WorkspaceShell> {
   WorkspaceSection _selectedSection = WorkspaceSection.overview;
 
+  List<WorkspaceSection> get allowed => staffSections(widget.role);
   void _selectSection(WorkspaceSection section) {
-    setState(() => _selectedSection = section);
+    if(allowed.contains(section))setState(() => _selectedSection = section);
+  }
+  @override
+  void didUpdateWidget(covariant WorkspaceShell oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if(oldWidget.selectedCompanyId!=widget.selectedCompanyId||!allowed.contains(_selectedSection))_selectedSection=WorkspaceSection.overview;
   }
 
   @override
   Widget build(BuildContext context) {
     final isWide = MediaQuery.sizeOf(context).width >= 1040;
+    final sections=allowed;
+    final quickNav=sections.where((s)=>[WorkspaceSection.overview,WorkspaceSection.retail,WorkspaceSection.inventory,WorkspaceSection.mobileMoney,WorkspaceSection.settings].contains(s)).toList();
 
     return Scaffold(
       appBar: AppBar(
@@ -83,6 +95,7 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
                 ),
               ),
             ),
+      bottomNavigationBar: !isWide&&quickNav.contains(_selectedSection)?NavigationBar(selectedIndex:quickNav.indexOf(_selectedSection),onDestinationSelected:(i)=>_selectSection(quickNav[i]),destinations:[for(final s in quickNav)NavigationDestination(icon:Icon(s.icon),label:s==WorkspaceSection.overview?"Home":s==WorkspaceSection.settings?"Account":s==WorkspaceSection.mobileMoney?"Agency":s.label)]):null,
       body: Row(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -90,10 +103,15 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
             _DesktopNavigation(
               selected: _selectedSection,
               onSelected: _selectSection,
+              sections: sections,
             ),
           Expanded(
             child: _WorkspaceContent(
+              key: ValueKey(widget.selectedCompanyId+":"+_selectedSection.name),
               section: _selectedSection,
+              identitySubject: widget.identitySubject,
+              sections: sections,
+              onSelected: _selectSection,
               companyName: widget.companyName,
               role: widget.role,
               email: widget.email,
@@ -104,6 +122,44 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
         ],
       ),
     );
+  }
+}
+
+List<WorkspaceSection> staffSections(String role) {
+  const management = ['OWNER','ADMIN','MANAGER'];
+  return [
+    WorkspaceSection.overview,
+    if([...management,'CASHIER'].contains(role)) WorkspaceSection.retail,
+    if([...management,'CASHIER'].contains(role)) WorkspaceSection.inventory,
+    if([...management,'AGENT','ACCOUNTANT','AUDITOR'].contains(role)) WorkspaceSection.mobileMoney,
+    if(management.contains(role)) WorkspaceSection.people,
+    if([...management,'ACCOUNTANT','AUDITOR'].contains(role)) WorkspaceSection.finance,
+    if([...management,'ACCOUNTANT','AUDITOR'].contains(role)) WorkspaceSection.reports,
+    WorkspaceSection.settings,
+  ];
+}
+
+class _StaffHomeTiles extends StatelessWidget {
+  const _StaffHomeTiles({required this.sections,required this.onSelected});
+  final List<WorkspaceSection> sections;
+  final ValueChanged<WorkspaceSection> onSelected;
+  @override Widget build(BuildContext context) {
+    final theme=Theme.of(context);
+    return LayoutBuilder(builder:(context,constraints){
+      final columns=constraints.maxWidth>=720?3:2;
+      final width=(constraints.maxWidth-(columns-1)*12)/columns;
+      return Wrap(spacing:12,runSpacing:12,children:[
+        for(final s in sections.where((s)=>s!=WorkspaceSection.overview))
+          SizedBox(width:width,child:Card(child:InkWell(
+            borderRadius:BorderRadius.circular(16),onTap:()=>onSelected(s),
+            child:Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+              Icon(s.icon,color:theme.colorScheme.primary,size:28),const SizedBox(height:12),
+              Text(s.label,style:theme.textTheme.titleMedium?.copyWith(fontWeight:FontWeight.w700),maxLines:2),
+              const SizedBox(height:4),Text(s==WorkspaceSection.retail?'Sales and receipts':s==WorkspaceSection.inventory?'Stock records':s==WorkspaceSection.mobileMoney?'Agency records':s==WorkspaceSection.settings?'Account access':'Atlas Web management',style:theme.textTheme.bodySmall,maxLines:2,overflow:TextOverflow.ellipsis),
+            ])),
+          ))),
+      ]);
+    });
   }
 }
 
@@ -225,7 +281,8 @@ class _BuildStatus extends StatelessWidget {
 }
 
 class _DesktopNavigation extends StatelessWidget {
-  const _DesktopNavigation({required this.selected, required this.onSelected});
+  const _DesktopNavigation({required this.selected, required this.onSelected,required this.sections});
+  final List<WorkspaceSection> sections;
 
   final WorkspaceSection selected;
   final ValueChanged<WorkspaceSection> onSelected;
@@ -248,12 +305,11 @@ class _DesktopNavigation extends StatelessWidget {
       child: NavigationRail(
         extended: true,
         minExtendedWidth: 220,
-        selectedIndex: selected.index,
-        onDestinationSelected: (index) =>
-            onSelected(WorkspaceSection.values[index]),
+        selectedIndex: sections.indexOf(selected),
+        onDestinationSelected: (index) => onSelected(sections[index]),
         backgroundColor: colors.surface,
         destinations: [
-          for (final section in WorkspaceSection.values)
+          for (final section in sections)
             NavigationRailDestination(
               icon: Icon(section.icon),
               selectedIcon: Icon(section.icon),
@@ -313,7 +369,7 @@ class _MobileNavigation extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 10),
-        for (final section in WorkspaceSection.values)
+        for (final section in staffSections(role))
           ListTile(
             leading: Icon(section.icon),
             title: Text(section.label),
@@ -327,7 +383,11 @@ class _MobileNavigation extends StatelessWidget {
 
 class _WorkspaceContent extends StatelessWidget {
   const _WorkspaceContent({
+    super.key,
     required this.section,
+    required this.identitySubject,
+    required this.sections,
+    required this.onSelected,
     required this.companyName,
     required this.role,
     required this.email,
@@ -336,6 +396,9 @@ class _WorkspaceContent extends StatelessWidget {
   });
 
   final WorkspaceSection section;
+  final String identitySubject;
+  final List<WorkspaceSection> sections;
+  final ValueChanged<WorkspaceSection> onSelected;
   final String companyName;
   final String role;
   final String email;
@@ -374,18 +437,25 @@ class _WorkspaceContent extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 26),
-              _AccessBoundaryCard(section: section, companyName: companyName),
-              const SizedBox(height: 18),
-              if (section == WorkspaceSection.overview)
-                const _WorkspacePrinciples()
+              if (section == WorkspaceSection.overview) ...[
+                _AccessBoundaryCard(section: section, companyName: companyName),
+                const SizedBox(height: 18),
+                _StaffHomeTiles(sections:sections,onSelected:onSelected),
+                const SizedBox(height: 18),
+                const _WorkspacePrinciples(),
+              ]
+              else if ([WorkspaceSection.retail,WorkspaceSection.inventory].contains(section) && authRepository is AtlasStaffOperationsProvider)
+                StaffOperationsPanel(api:(authRepository as AtlasStaffOperationsProvider).staffApi,companyId:companyId,identitySubject:identitySubject,role:role,retail:section==WorkspaceSection.retail)
               else if (section == WorkspaceSection.mobileMoney)
                 _AgencyHistoryCard(
                   key: ValueKey(companyId),
                   companyId: companyId,
                   repository: authRepository,
                 )
-              else
+              else if (section!=WorkspaceSection.settings) ...[
+                if(authRepository is! AtlasStaffOperationsProvider) _AccessBoundaryCard(section:section,companyName:companyName),
                 _SectionPlaceholder(section: section),
+              ],
               if (section == WorkspaceSection.settings) ...[
                 const SizedBox(height: 18),
                 _OpointPhoneVerificationCard(
@@ -453,9 +523,8 @@ class _AccessBoundaryCard extends StatelessWidget {
                   const SizedBox(height: 8),
                   Text(
                     'Your Otya ID is signed in and Atlas has confirmed your company membership. '
-                    'The $companyName business-data screens are being connected '
-                    'to the company service. No sample balances, staff '
-                    'records or transactions are shown.',
+                    'Your access determines which $companyName operations Atlas can show. '
+                    'No sample balances, staff records or transactions are shown.',
                     style: theme.textTheme.bodyMedium?.copyWith(
                       color: colors.onSurfaceVariant,
                       height: 1.5,
@@ -706,8 +775,8 @@ class _SectionPlaceholder extends StatelessWidget {
             const SizedBox(width: 14),
             Expanded(
               child: Text(
-                'This section will load only the records your signed-in company '
-                'membership and role allow you to view.',
+                'Management and approval tasks are handled in Atlas Web. '
+                'Only your assigned company roles can access those records.',
                 style: theme.textTheme.bodyMedium?.copyWith(
                   color: colors.onSurfaceVariant,
                   height: 1.5,
@@ -978,3 +1047,4 @@ class _OpointPhoneVerificationCardState
     );
   }
 }
+

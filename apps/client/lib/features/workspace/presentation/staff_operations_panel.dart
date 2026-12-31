@@ -1,0 +1,198 @@
+import 'dart:convert';
+import 'dart:math';
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import '../data/atlas_staff_api.dart';
+
+class StaffOperationsPanel extends StatefulWidget {
+  const StaffOperationsPanel({super.key,required this.api,required this.companyId,required this.identitySubject,required this.role,required this.retail});
+  final AtlasStaffApi api;
+  final String companyId,identitySubject,role;
+  final bool retail;
+  @override State<StaffOperationsPanel> createState()=>_StaffOperationsPanelState();
+}
+
+class _StaffOperationsPanelState extends State<StaffOperationsPanel>{
+  static const store=FlutterSecureStorage(aOptions:AndroidOptions(encryptedSharedPreferences:true));
+  final search=TextEditingController(),phone=TextEditingController(),quantity=TextEditingController(text:'1');
+  String? branch,drawer,product;
+  bool busy=false,ready=false,checkout=false,linkAvailable=false,link=false,received=false;
+  String message='';
+  List<Map<String,dynamic>> branches=[],products=[],drawers=[],records=[];
+  final cart=<String,int>{};
+  Map<String,dynamic>? quote,pending,attempt,receipt;
+  String get storageKey=>'atlas_pending_cash_v1_${widget.companyId}';
+  bool get privileged=>['OWNER','ADMIN'].contains(widget.role);
+  bool get canSell=>['OWNER','ADMIN','MANAGER','CASHIER'].contains(widget.role)&&widget.identitySubject.isNotEmpty;
+  String amount(Object? v)=>AtlasStaffApi.ugx(v)?'UGX $v':'Amount unavailable';
+  String str(Object? v)=>v is String?v:'';
+  Future<Map<String,dynamic>> call(AtlasStaffOperation op,{String? branchId,String? q,String? ref,String? key,Map<String,dynamic>? body})=>widget.api.request(op,companyId:widget.companyId,branchId:branchId,search:q,receipt:ref,key:key,body:body);
+
+  @override void initState(){super.initState();_initialize();}
+  @override void dispose(){search.dispose();phone.dispose();quantity.dispose();super.dispose();}
+  Future<void> run(Future<void> Function() work)async{
+    if(busy)return;
+    setState((){busy=true;message='';});
+    try{await work();}
+    on AtlasStaffFailure catch(e){if(mounted)message=e.status==401?'Sign in again to renew access. No unconfirmed sale is retried automatically.':e.status==403?'Your branch or duty does not permit this operation.':'Atlas could not confirm this request. Check the existing record before retrying.';}
+    catch(_){if(mounted)message='Could not confirm the result. Check your connection and any pending checkout.';}
+    finally{if(mounted)setState(()=>busy=false);}
+  }
+  void invalidate(){quote=null;received=false;receipt=null;}
+  Future<void> _initialize()=>run(()async{
+    if(widget.retail){
+      final raw=await store.read(key:storageKey);
+      if(!mounted)return;
+      if(raw!=null){
+        final value=jsonDecode(raw);
+        if(value is! Map<String,dynamic>||!AtlasStaffApi.validId(value['branch'])||value['key'] is! String||!RegExp(r'^[a-f0-9]{32}$').hasMatch(value['key'] as String))throw const AtlasStaffFailure(503);
+        pending=value;
+      }
+      ready=true;
+    }
+    final result=AtlasStaffApi.rows(await call(AtlasStaffOperation.branches));
+    if(!mounted)return;
+    branches=result.where((r)=>AtlasStaffApi.validId(r['id'])&&r['name'] is String).map((r)=>{'id':r['id'],'name':r['name']}).toList();
+    branch=branches.length==1?branches.first['id'] as String:null;
+    if(branch!=null&&pending==null)await load();
+  });
+  Future<void> load()async{
+    final scope=branch;if(scope==null)return;
+    invalidate();products=[];drawers=[];records=[];checkout=false;linkAvailable=false;link=false;phone.clear();drawer=null;
+    if(!widget.retail){
+      final rows=AtlasStaffApi.rows(await call(AtlasStaffOperation.stock,branchId:scope),max:500);
+      if(!mounted||scope!=branch)return;
+      records=rows.map((r)=>{'name':r['name'],'sku':r['sku'],'quantity':r['quantity_on_hand'],'location':r['location_name']}).toList();
+      return;
+    }
+    final catalog=AtlasStaffApi.rows(await call(AtlasStaffOperation.products,branchId:scope,q:search.text.trim()));
+    final recent=AtlasStaffApi.rows(await call(AtlasStaffOperation.sales,branchId:scope));
+    if(!mounted||scope!=branch)return;
+    products=catalog.where((r)=>AtlasStaffApi.validId(r['id'])&&r['name'] is String&&r['status']=='ACTIVE'&&r['currency']=='UGX'&&AtlasStaffApi.ugx(r['selling_amount'])).map((r)=>{'id':r['id'],'name':r['name'],'sku':r['sku'],'amount':r['selling_amount']}).toList();
+    records=recent.where((r)=>AtlasStaffApi.validId(r['receipt_number'])&&AtlasStaffApi.ugx(r['total_amount'])).map((r)=>{'ref':r['receipt_number'],'amount':r['total_amount'],'status':r['status']}).toList();
+    if(!canSell)return;
+    final caps=await call(AtlasStaffOperation.capabilities);
+    if(!mounted||scope!=branch)return;
+    if(caps['reviewedCashCheckout']!=true)return;
+    checkout=true;linkAvailable=caps['automaticCustomerReceipts']==true;
+    final sessions=AtlasStaffApi.rows(await call(AtlasStaffOperation.cashSessions,branchId:scope));
+    if(!mounted||scope!=branch)return;
+    drawers=sessions.where((r)=>r['branch_id']==scope&&r['status']=='OPEN'&&r['work_area']=='RETAIL'&&(privileged||r['opened_by']==widget.identitySubject)&&AtlasStaffApi.validId(r['id'])).map((r)=>{'id':r['id'],'name':r['cash_account_name']}).toList();
+    if(drawers.length==1)drawer=drawers.first['id'] as String;
+  }
+  List<Map<String,dynamic>> lines()=>cart.entries.map((e)=>{'productId':e.key,'quantity':e.value}).toList();
+  Future<void> review()async{
+    if(branch==null||drawer==null||cart.isEmpty||!checkout)return;
+    invalidate();
+    final data=AtlasStaffApi.object(await call(AtlasStaffOperation.quote,branchId:branch,body:{'items':lines()}));
+    if(!mounted)return;
+    final total=data['totalAmount'],raw=data['lines'];
+    if(data['currency']!='UGX'||data['status']!='QUOTE_ONLY'||data['paymentInitiated']!=false||data['stockReserved']!=false||!AtlasStaffApi.ugx(total)||total==0||raw is! List||raw.length!=cart.length)throw const AtlasStaffFailure(503);
+    final remaining=Map<String,int>.from(cart);var sum=0;
+    for(final row in raw){
+      if(row is! Map<String,dynamic>||row['name'] is! String||remaining.remove(row['productId'])!=row['quantity']||!AtlasStaffApi.ugx(row['unitPriceAmount'])||!AtlasStaffApi.ugx(row['lineTotalAmount'])||row['quantity'] is! int||(row['quantity'] as int)*(row['unitPriceAmount'] as int)!=row['lineTotalAmount'])throw const AtlasStaffFailure(503);
+      sum+=row['lineTotalAmount'] as int;
+    }
+    if(remaining.isNotEmpty||sum!=total)throw const AtlasStaffFailure(503);
+    quote={'total':sum,'lines':raw.map((r)=>{'name':r['name'],'quantity':r['quantity'],'amount':r['lineTotalAmount']}).toList()};
+  }
+  Future<void> settle({required bool recover, bool retry=false})async{
+    if(!ready||!canSell)return;
+    final isNew=!recover&&!retry;
+    if(isNew){
+      if(!received||quote==null||branch==null||drawer==null||cart.isEmpty||!checkout||pending!=null)return;
+      if(link&&(!linkAvailable||!RegExp(r'^\+256[0-9]{9}$').hasMatch(phone.text.trim())))return;
+      final saved=await store.read(key:storageKey);
+      if(!mounted)return;
+      if(saved!=null){message='An unresolved checkout already exists. Reopen this screen and recover it first.';ready=false;return;}
+      final random=Random.secure();
+      final key=List.generate(16,(_)=>random.nextInt(256).toRadixString(16).padLeft(2,'0')).join();
+      final marker={'key':key,'branch':branch!};
+      // Persist only recovery reference + branch before the write; never persist customer phone, cart, or tender.
+      await store.write(key:storageKey,value:jsonEncode(marker));
+      if(!mounted)return;
+      pending=marker;
+      attempt={'paymentMethod':'CASH','cashSessionId':drawer,'items':lines(),'expectedTotalAmount':quote!['total'],if(link)'customerPhone':phone.text.trim(),if(link)'customerReceiptRequested':true};
+    }
+    final marker=pending;
+    if(marker==null||(!recover&&attempt==null))return;
+    try{
+      final caps=await call(AtlasStaffOperation.capabilities);
+      if(!mounted)return;
+      if(caps['reviewedCashCheckout']!=true)throw const AtlasStaffFailure(503);
+      if(!recover&&attempt!.containsKey('customerPhone')&&caps['automaticCustomerReceipts']!=true)throw const AtlasStaffFailure(503);
+      final data=AtlasStaffApi.object(await call(recover?AtlasStaffOperation.saleStatus:AtlasStaffOperation.cashSale,branchId:marker['branch'] as String,key:marker['key'] as String,body:recover?null:attempt));
+      if(!mounted)return;
+      if(!AtlasStaffApi.validId(data['receiptNumber'])||data['currency']!='UGX'||!AtlasStaffApi.ugx(data['totalAmount'])||data['status'] is! String||
+          (!recover&&(data['status']!='COMPLETED'||data['totalAmount']!=attempt!['expectedTotalAmount']||data['cashSessionId']!=attempt!['cashSessionId']||!AtlasStaffApi.validId(data['issuedReceiptId']))))throw const AtlasStaffFailure(503);
+      await store.delete(key:storageKey);
+      if(!mounted)return;
+      pending=null;attempt=null;cart.clear();phone.clear();link=false;invalidate();
+      receipt={'ref':data['receiptNumber'],'amount':data['totalAmount'],'status':data['status']};
+      message='Receipt located. Verify its current record before releasing goods.';
+    } on AtlasStaffFailure catch(e){
+      if(!mounted)return;
+      if(isNew&&e.code=='retail_total_changed'&&e.status==409){
+        await store.delete(key:storageKey);if(!mounted)return;
+        pending=null;attempt=null;invalidate();message='Price changed before posting. Review a new quote.';return;
+      }
+      message=recover&&e.status==404?'No sale observed yet. Do not record it again. Retry the original request or ask a manager to reconcile.':'Sale not confirmed. Do not record another sale. Check this reference or retry the exact request.';
+    }
+  }
+  Future<void> lookup(String reference)async{
+    final data=AtlasStaffApi.object(await call(AtlasStaffOperation.purchaseLookup,branchId:branch,ref:reference));
+    if(!mounted)return;
+    if(data['receiptNumber']!=reference||data['currency']!='UGX'||!AtlasStaffApi.ugx(data['totalAmount'])||data['paymentState'] is! String)throw const AtlasStaffFailure(503);
+    receipt={'ref':reference,'amount':data['totalAmount'],'status':data['saleStatus'],'payment':data['paymentState']};
+  }
+
+  @override Widget build(BuildContext context){
+    final blocked=busy||pending!=null;
+    return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+      if(busy)const LinearProgressIndicator(),
+      if(message.isNotEmpty)Padding(padding:const EdgeInsets.symmetric(vertical:10),child:Text(message)),
+      if(pending!=null)Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+        const Text('Unresolved cash checkout',style:TextStyle(fontWeight:FontWeight.bold)),const Text('Do not create a second sale.'),
+        SelectableText(str(pending!['key'])),
+        OutlinedButton(onPressed:busy?null:()=>run(()=>settle(recover:true)),child:const Text('Check recorded sale')),
+        OutlinedButton(onPressed:busy||attempt==null?null:()=>run(()=>settle(recover:false,retry:true)),child:const Text('Retry original request')),
+      ]))),
+      DropdownButtonFormField<String>(key:ValueKey(branch),initialValue:branch,isExpanded:true,decoration:const InputDecoration(labelText:'Branch'),items:branches.map((b)=>DropdownMenuItem(value:b['id'] as String,child:Text(str(b['name']),overflow:TextOverflow.ellipsis))).toList(),onChanged:blocked?null:(value)=>run(()async{branch=value;cart.clear();await load();})),
+      const SizedBox(height:12),
+      if(branch!=null)...[
+        if(widget.retail)TextField(controller:search,enabled:!blocked,maxLength:80,decoration:const InputDecoration(labelText:'Product or SKU search')),
+        OutlinedButton(onPressed:blocked?null:()=>run(load),child:Text(widget.retail?'Refresh products and sales':'Refresh stock')),
+        if(widget.retail)...[
+          if(products.isEmpty&&!busy)const Text('No matching active products returned.'),
+          if(products.isNotEmpty)ExpansionTile(title:Text('Catalog (${products.length})'),children:[for(final p in products.take(100))ListTile(title:Text(str(p['name'])),subtitle:Text('${str(p['sku'])} · ${amount(p['amount'])}'))]),
+          if(checkout&&canSell&&ready)...[
+            const SizedBox(height:12),Text('Cash checkout',style:Theme.of(context).textTheme.titleLarge),
+            if(drawers.isEmpty)const Text('Open an authorized retail cash session before recording a cash sale.'),
+            DropdownButtonFormField<String>(key:ValueKey(drawer),initialValue:drawer,isExpanded:true,decoration:const InputDecoration(labelText:'Cash drawer'),items:drawers.map((d)=>DropdownMenuItem(value:d['id'] as String,child:Text(str(d['name']),overflow:TextOverflow.ellipsis))).toList(),onChanged:blocked?null:(v)=>setState((){drawer=v;invalidate();})),
+            const SizedBox(height:12),
+            DropdownButtonFormField<String>(key:ValueKey(product),initialValue:products.any((p)=>p['id']==product)?product:null,isExpanded:true,decoration:const InputDecoration(labelText:'Product'),items:products.map((p)=>DropdownMenuItem(value:p['id'] as String,child:Text(str(p['name']),overflow:TextOverflow.ellipsis))).toList(),onChanged:blocked?null:(v)=>setState(()=>product=v)),
+            TextField(controller:quantity,enabled:!blocked,keyboardType:TextInputType.number,decoration:const InputDecoration(labelText:'Quantity')),
+            OutlinedButton(onPressed:blocked||product==null?null:()=>setState((){final n=int.tryParse(quantity.text);if(n==null||n<1||n>10000||cart.length>=40||cart.containsKey(product)){message='Enter a unique product and a valid quantity.';return;}cart[product!]=n;product=null;quantity.text='1';invalidate();}),child:const Text('Add item')),
+            for(final item in cart.entries)ListTile(title:Text(str(products.firstWhere((p)=>p['id']==item.key,orElse:()=>{'name':item.key})['name'])),subtitle:Text('Quantity ${item.value}'),trailing:IconButton(tooltip:'Remove item',onPressed:blocked?null:()=>setState((){cart.remove(item.key);invalidate();}),icon:const Icon(Icons.delete_outline))),
+            FilledButton(onPressed:blocked||drawer==null||cart.isEmpty?null:()=>run(review),child:const Text('Review server quote')),
+            if(quote!=null)...[
+              Text(amount(quote!['total']),style:Theme.of(context).textTheme.headlineSmall),
+              for(final line in quote!['lines'] as List)ListTile(title:Text(str(line['name'])),subtitle:Text('Quantity ${line['quantity']}'),trailing:Text(amount(line['amount']))),
+              if(linkAvailable)CheckboxListTile(value:link,onChanged:blocked?null:(v)=>setState((){link=v==true;received=false;if(!link)phone.clear();}),title:const Text('Customer requests an account receipt')),
+              if(link)TextField(controller:phone,enabled:!blocked,keyboardType:TextInputType.phone,maxLength:13,onChanged:(_)=>setState(()=>received=false),decoration:const InputDecoration(labelText:'Customer phone (+256 format)')),
+              CheckboxListTile(value:received,onChanged:blocked?null:(v)=>setState(()=>received=v==true),title:Text('I physically received ${amount(quote!['total'])} in cash.')),
+              FilledButton(onPressed:blocked||!received||(link&&!RegExp(r'^\+256[0-9]{9}$').hasMatch(phone.text.trim()))?null:()=>run(()=>settle(recover:false)),child:const Text('Record cash sale')),
+            ],
+          ],
+          if(receipt!=null)Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[SelectableText(str(receipt!['ref'])),Text('${amount(receipt!['amount'])} · ${str(receipt!['status'])}'),if(receipt!['payment']!=null)Text(str(receipt!['payment']))]))),
+          const SizedBox(height:12),Text('Recent sales',style:Theme.of(context).textTheme.titleLarge),
+          if(records.isEmpty&&!busy)const Text('No recent sales returned.'),
+          for(final r in records)ListTile(title:Text(str(r['ref'])),subtitle:Text('${amount(r['amount'])} · ${str(r['status'])}'),onTap:busy?null:()=>run(()=>lookup(str(r['ref'])))),
+        ]else...[
+          if(records.isEmpty&&!busy)const Text('No stock records returned.'),
+          for(final r in records)ListTile(title:Text(str(r['name'])),subtitle:Text('${str(r['sku'])} · ${str(r['location'])}'),trailing:Text('${r['quantity'] is int?r['quantity']:'—'}')),
+        ],
+      ],
+    ]);
+  }
+}
