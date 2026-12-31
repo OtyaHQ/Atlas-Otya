@@ -115,5 +115,5 @@ test("owner initialization does not trust caller-selected identity or company va
   assert.match(route,/await getOtyaSession\(request\)/);
   assert.match(route,/initializeAtlasOwner\(request, lookup\.session, bindings\?\.OPOINT_API\)/);
   assert.match(read("backend/src/index.mjs"),/identity\.userId === authorizedOwnerSubject/);
-  assert.match(read("wrangler.toml"),/binding = "OTYAPOINT_BOOTSTRAP_OWNER_ID"\s+store_id = "[a-f0-9]+"\s+secret_name = "ATLAS_INITIAL_OWNER_SUBJECT"/);
+  assert.doesNotMatch(read("wrangler.toml"),/binding\s*=\s*"OTYAPOINT_BOOTSTRAP_OWNER_ID"/, "routine production releases must not reopen initial owner authorization");
 });
