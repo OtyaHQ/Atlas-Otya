@@ -375,4 +375,3 @@ class BrowserSessionPendingScreen extends StatelessWidget {
     );
   }
 }
-

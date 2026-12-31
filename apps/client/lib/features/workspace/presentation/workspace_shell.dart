@@ -39,19 +39,32 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
 
   List<WorkspaceSection> get allowed => staffSections(widget.role);
   void _selectSection(WorkspaceSection section) {
-    if(allowed.contains(section))setState(() => _selectedSection = section);
+    if (allowed.contains(section)) setState(() => _selectedSection = section);
   }
+
   @override
   void didUpdateWidget(covariant WorkspaceShell oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if(oldWidget.selectedCompanyId!=widget.selectedCompanyId||!allowed.contains(_selectedSection))_selectedSection=WorkspaceSection.overview;
+    if (oldWidget.selectedCompanyId != widget.selectedCompanyId ||
+        !allowed.contains(_selectedSection))
+      _selectedSection = WorkspaceSection.overview;
   }
 
   @override
   Widget build(BuildContext context) {
     final isWide = MediaQuery.sizeOf(context).width >= 1040;
-    final sections=allowed;
-    final quickNav=sections.where((s)=>[WorkspaceSection.overview,WorkspaceSection.retail,WorkspaceSection.inventory,WorkspaceSection.mobileMoney,WorkspaceSection.settings].contains(s)).toList();
+    final sections = allowed;
+    final quickNav = sections
+        .where(
+          (s) => [
+            WorkspaceSection.overview,
+            WorkspaceSection.retail,
+            WorkspaceSection.inventory,
+            WorkspaceSection.mobileMoney,
+            WorkspaceSection.settings,
+          ].contains(s),
+        )
+        .toList();
 
     return Scaffold(
       appBar: AppBar(
@@ -95,7 +108,25 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
                 ),
               ),
             ),
-      bottomNavigationBar: !isWide&&quickNav.contains(_selectedSection)?NavigationBar(selectedIndex:quickNav.indexOf(_selectedSection),onDestinationSelected:(i)=>_selectSection(quickNav[i]),destinations:[for(final s in quickNav)NavigationDestination(icon:Icon(s.icon),label:s==WorkspaceSection.overview?"Home":s==WorkspaceSection.settings?"Account":s==WorkspaceSection.mobileMoney?"Agency":s.label)]):null,
+      bottomNavigationBar: !isWide && quickNav.contains(_selectedSection)
+          ? NavigationBar(
+              selectedIndex: quickNav.indexOf(_selectedSection),
+              onDestinationSelected: (i) => _selectSection(quickNav[i]),
+              destinations: [
+                for (final s in quickNav)
+                  NavigationDestination(
+                    icon: Icon(s.icon),
+                    label: s == WorkspaceSection.overview
+                        ? "Home"
+                        : s == WorkspaceSection.settings
+                        ? "Account"
+                        : s == WorkspaceSection.mobileMoney
+                        ? "Agency"
+                        : s.label,
+                  ),
+              ],
+            )
+          : null,
       body: Row(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -107,7 +138,9 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
             ),
           Expanded(
             child: _WorkspaceContent(
-              key: ValueKey(widget.selectedCompanyId+":"+_selectedSection.name),
+              key: ValueKey(
+                widget.selectedCompanyId + ":" + _selectedSection.name,
+              ),
               section: _selectedSection,
               identitySubject: widget.identitySubject,
               sections: sections,
@@ -126,40 +159,89 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
 }
 
 List<WorkspaceSection> staffSections(String role) {
-  const management = ['OWNER','ADMIN','MANAGER'];
+  const management = ['OWNER', 'ADMIN', 'MANAGER'];
   return [
     WorkspaceSection.overview,
-    if([...management,'CASHIER'].contains(role)) WorkspaceSection.retail,
-    if([...management,'CASHIER'].contains(role)) WorkspaceSection.inventory,
-    if([...management,'AGENT','ACCOUNTANT','AUDITOR'].contains(role)) WorkspaceSection.mobileMoney,
-    if(management.contains(role)) WorkspaceSection.people,
-    if([...management,'ACCOUNTANT','AUDITOR'].contains(role)) WorkspaceSection.finance,
-    if([...management,'ACCOUNTANT','AUDITOR'].contains(role)) WorkspaceSection.reports,
+    if ([...management, 'CASHIER'].contains(role)) WorkspaceSection.retail,
+    if ([...management, 'CASHIER'].contains(role)) WorkspaceSection.inventory,
+    if ([...management, 'AGENT', 'ACCOUNTANT', 'AUDITOR'].contains(role))
+      WorkspaceSection.mobileMoney,
+    if (management.contains(role)) WorkspaceSection.people,
+    if ([...management, 'ACCOUNTANT', 'AUDITOR'].contains(role))
+      WorkspaceSection.finance,
+    if ([...management, 'ACCOUNTANT', 'AUDITOR'].contains(role))
+      WorkspaceSection.reports,
     WorkspaceSection.settings,
   ];
 }
 
 class _StaffHomeTiles extends StatelessWidget {
-  const _StaffHomeTiles({required this.sections,required this.onSelected});
+  const _StaffHomeTiles({required this.sections, required this.onSelected});
   final List<WorkspaceSection> sections;
   final ValueChanged<WorkspaceSection> onSelected;
-  @override Widget build(BuildContext context) {
-    final theme=Theme.of(context);
-    return LayoutBuilder(builder:(context,constraints){
-      final columns=constraints.maxWidth>=720?3:2;
-      final width=(constraints.maxWidth-(columns-1)*12)/columns;
-      return Wrap(spacing:12,runSpacing:12,children:[
-        for(final s in sections.where((s)=>s!=WorkspaceSection.overview))
-          SizedBox(width:width,child:Card(child:InkWell(
-            borderRadius:BorderRadius.circular(16),onTap:()=>onSelected(s),
-            child:Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-              Icon(s.icon,color:theme.colorScheme.primary,size:28),const SizedBox(height:12),
-              Text(s.label,style:theme.textTheme.titleMedium?.copyWith(fontWeight:FontWeight.w700),maxLines:2),
-              const SizedBox(height:4),Text(s==WorkspaceSection.retail?'Sales and receipts':s==WorkspaceSection.inventory?'Stock records':s==WorkspaceSection.mobileMoney?'Agency records':s==WorkspaceSection.settings?'Account access':'Atlas Web management',style:theme.textTheme.bodySmall,maxLines:2,overflow:TextOverflow.ellipsis),
-            ])),
-          ))),
-      ]);
-    });
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final columns = constraints.maxWidth >= 720 ? 3 : 2;
+        final width = (constraints.maxWidth - (columns - 1) * 12) / columns;
+        return Wrap(
+          spacing: 12,
+          runSpacing: 12,
+          children: [
+            for (final s in sections.where(
+              (s) => s != WorkspaceSection.overview,
+            ))
+              SizedBox(
+                width: width,
+                child: Card(
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(16),
+                    onTap: () => onSelected(s),
+                    child: Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Icon(
+                            s.icon,
+                            color: theme.colorScheme.primary,
+                            size: 28,
+                          ),
+                          const SizedBox(height: 12),
+                          Text(
+                            s.label,
+                            style: theme.textTheme.titleMedium?.copyWith(
+                              fontWeight: FontWeight.w700,
+                            ),
+                            maxLines: 2,
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            s == WorkspaceSection.retail
+                                ? 'Sales and receipts'
+                                : s == WorkspaceSection.inventory
+                                ? 'Stock records'
+                                : s == WorkspaceSection.mobileMoney
+                                ? 'Agency records'
+                                : s == WorkspaceSection.settings
+                                ? 'Account access'
+                                : 'Atlas Web management',
+                            style: theme.textTheme.bodySmall,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        );
+      },
+    );
   }
 }
 
@@ -281,7 +363,11 @@ class _BuildStatus extends StatelessWidget {
 }
 
 class _DesktopNavigation extends StatelessWidget {
-  const _DesktopNavigation({required this.selected, required this.onSelected,required this.sections});
+  const _DesktopNavigation({
+    required this.selected,
+    required this.onSelected,
+    required this.sections,
+  });
   final List<WorkspaceSection> sections;
 
   final WorkspaceSection selected;
@@ -440,20 +526,34 @@ class _WorkspaceContent extends StatelessWidget {
               if (section == WorkspaceSection.overview) ...[
                 _AccessBoundaryCard(section: section, companyName: companyName),
                 const SizedBox(height: 18),
-                _StaffHomeTiles(sections:sections,onSelected:onSelected),
+                _StaffHomeTiles(sections: sections, onSelected: onSelected),
                 const SizedBox(height: 18),
                 const _WorkspacePrinciples(),
-              ]
-              else if ([WorkspaceSection.retail,WorkspaceSection.inventory].contains(section) && authRepository is AtlasStaffOperationsProvider)
-                StaffOperationsPanel(api:(authRepository as AtlasStaffOperationsProvider).staffApi,companyId:companyId,identitySubject:identitySubject,role:role,retail:section==WorkspaceSection.retail)
+              ] else if ([
+                    WorkspaceSection.retail,
+                    WorkspaceSection.inventory,
+                  ].contains(section) &&
+                  authRepository is AtlasStaffOperationsProvider)
+                StaffOperationsPanel(
+                  api:
+                      (authRepository as AtlasStaffOperationsProvider).staffApi,
+                  companyId: companyId,
+                  identitySubject: identitySubject,
+                  role: role,
+                  retail: section == WorkspaceSection.retail,
+                )
               else if (section == WorkspaceSection.mobileMoney)
                 _AgencyHistoryCard(
                   key: ValueKey(companyId),
                   companyId: companyId,
                   repository: authRepository,
                 )
-              else if (section!=WorkspaceSection.settings) ...[
-                if(authRepository is! AtlasStaffOperationsProvider) _AccessBoundaryCard(section:section,companyName:companyName),
+              else if (section != WorkspaceSection.settings) ...[
+                if (authRepository is! AtlasStaffOperationsProvider)
+                  _AccessBoundaryCard(
+                    section: section,
+                    companyName: companyName,
+                  ),
                 _SectionPlaceholder(section: section),
               ],
               if (section == WorkspaceSection.settings) ...[
@@ -1047,4 +1147,3 @@ class _OpointPhoneVerificationCardState
     );
   }
 }
-
