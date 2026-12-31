@@ -12,8 +12,8 @@ const workflow = readFileSync(new URL("../.github/workflows/backup-d1.yml", impo
 test("production D1 export receives the dedicated Cloudflare token through Wrangler's expected variable", () => {
   const exportStep = workflow.slice(workflow.indexOf("      - name: Export a consistent D1 SQL snapshot"), workflow.indexOf("      - name: Upload the snapshot to private R2"))
   assert.match(exportStep, /CLOUDFLARE_ACCOUNT_ID:\s*\$\{\{ vars\.CLOUDFLARE_ACCOUNT_ID \}\}/)
-  assert.match(exportStep, /CLOUDFLARE_API_TOKEN:\s*\$\{\{ secrets\.OTYAPOINT_BACKUP_CLOUDFLARE_API_TOKEN \}\}/)
-  assert.doesNotMatch(exportStep, /OTYAPOINT_BACKUP_CLOUDFLARE_API_TOKEN:\s*\$\{\{/)
+  assert.match(exportStep, /CLOUDFLARE_API_TOKEN:\s*\$\{\{ secrets\.ATLAS_PRODUCTION_D1_BACKUP_TOKEN \}\}/)
+  assert.doesNotMatch(exportStep, /ATLAS_PRODUCTION_D1_BACKUP_TOKEN:\s*\$\{\{/)
   assert.match(exportStep, /node scripts\/export-d1-backup\.mjs/)
 })
 
