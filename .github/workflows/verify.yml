@@ -144,7 +144,7 @@ jobs:
       - name: Test hybrid AWS and Cloudflare ownership boundary
         run: node --test scripts/hybrid-payment-boundary.test.mjs
       - name: Test production backup workflow contract
-        run: node --test scripts/backup-workflow-contract.test.mjs scripts/verify-staging-token.test.mjs
+        run: node --test scripts/backup-workflow-contract.test.mjs scripts/verify-staging-token.test.mjs scripts/verify-backup-token.test.mjs
       - name: Test private Atlas production dashboard deployment contract
         run: node --test scripts/deploy-atlas-dashboard-production.test.mjs
       - name: Test checksum-gated Opoint production migrations and deployment order
@@ -164,3 +164,4 @@ jobs:
         with:
           node-version: '24'
       - run: node --test backend/test/portable-sqlite-rehearsal.test.mjs
+

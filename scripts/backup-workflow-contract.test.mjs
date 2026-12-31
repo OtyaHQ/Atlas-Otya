@@ -24,7 +24,10 @@ test("backup stays restricted to canonical Opoint D1 and private R2 checksum ver
   assert.match(workflow, /EXPECTED_SHA256/)
   assert.match(workflow, /EXPECTED_BYTES/)
   assert.match(workflow, /workflow_dispatch:/)
-  assert.doesNotMatch(workflow, /^\s+schedule:/m)
+  assert.match(workflow, /schedule:\s*\n\s*#.*\n\s*- cron: '17 23 \* \* \*'/)
+  assert.match(workflow, /github\.ref == 'refs\/heads\/main' && \(github\.event_name == 'workflow_dispatch' \|\| github\.event_name == 'schedule'\)/)
+  assert.match(workflow, /environment: production/)
+  assert.doesNotMatch(workflow, /pull_request|upload-artifact|d1 migrations|wrangler.*deploy|continue-on-error/)
 })
 
 test("standalone and deployment backups share the same dedicated R2 verification boundary", () => {
@@ -38,7 +41,8 @@ test("standalone and deployment backups share the same dedicated R2 verification
     assert.match(source, /group: opoint-production/)
     assert.match(source, /cancel-in-progress: false/)
     const exported = source.indexOf("run: node scripts/export-d1-backup.mjs")
-    assert.ok(source.indexOf("tokens/verify") < exported)
+    const credentialPreflight = source === workflow ? "node scripts/verify-backup-token.mjs" : "tokens/verify"
+    assert.ok(source.indexOf(credentialPreflight) >= 0 && source.indexOf(credentialPreflight) < exported)
     assert.ok(source.indexOf("aws --version") < exported)
     assert.ok(source.indexOf("run: bash scripts/verify-backup-r2.sh preflight") < exported)
   }
@@ -105,10 +109,11 @@ test("staging diagnostics require a dedicated token without a production fallbac
 })
 
 
-test("optional recovery rehearsal uses only the verified local read-back, without cloud credentials", () => {
+test("scheduled and optional manual recovery rehearsals use only the verified local read-back, without cloud credentials", () => {
   assert.match(workflow, /rehearse_restore:\s*\n\s*description:.*\n\s*type: boolean\n\s*default: false/)
   const step = workflow.slice(workflow.indexOf("      - name: Rehearse verified snapshot locally"), workflow.indexOf("      - name: Remove temporary SQL files"))
-  assert.match(step, /if: inputs\.rehearse_restore == true/)
+  assert.match(step, /if: github\.event_name == 'schedule' \|\| inputs\.rehearse_restore == true/)
+  assert.match(step, /--expect-table customer_receipt_owners --expect-table cash_session_control_events/)
   assert.match(step, /otyapoint-d1-verify-\$GITHUB_RUN_ID-\$GITHUB_RUN_ATTEMPT\.sql/)
   assert.match(step, /python3 scripts\/verify_backup_restore\.py/)
   assert.match(step, /--expect-table journal_entries --expect-table journal_lines/)
@@ -130,4 +135,18 @@ test("production deployment mandates an isolated restore of the actual R2 read-b
   assert.match(step, /--expect-table journal_entries --expect-table journal_lines/)
   assert.doesNotMatch(step, /\bif:|continue-on-error|secrets\.|--remote|upload-artifact/)
   assert.ok(prod.indexOf("      - name: Deploy the private production Worker") > migrate)
+})
+
+
+test("backup workflow reports failed recovery and cleans runner SQL without publishing backup artifacts", () => {
+  const cleanup = workflow.slice(workflow.indexOf("      - name: Remove temporary SQL files"), workflow.indexOf("      - name: Report backup and recovery result"))
+  assert.match(cleanup, /if: always\(\)/)
+  assert.match(cleanup, /rm -f/)
+  assert.match(cleanup, /otyapoint-d1-verify-/)
+  const summary = workflow.slice(workflow.indexOf("      - name: Report backup and recovery result"))
+  assert.match(summary, /if: always\(\)/)
+  assert.match(summary, /job.status/)
+  assert.match(summary, /::error::Atlas backup or recovery did not complete/)
+  assert.match(summary, /GITHUB_STEP_SUMMARY/)
+  assert.doesNotMatch(summary, /secrets\.|upload-artifact|BACKUP_FILE|EXPECTED_SHA256/)
 })
