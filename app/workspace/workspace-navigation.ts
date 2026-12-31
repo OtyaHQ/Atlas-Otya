@@ -2,13 +2,13 @@ export type WorkspaceSection = "overview" | "catalog" | "purchases" | "finance" 
 type Access = { active: boolean; manage: boolean; finance: boolean; setup: boolean };
 export type WorkspaceDestination = { id: WorkspaceSection; label: string; group: string; description: string };
 const entries: WorkspaceDestination[] = [
-  {id:"overview", label:"Overview", group:"Workspace", description:"Your business at a glance"},
-  {id:"catalog", label:"Products", group:"Business operations", description:"Find products, SKUs and retail prices"},
-  {id:"purchases", label:"Sales & receipts", group:"Business operations", description:"Find a sale and verify its payment record"},
-  {id:"finance", label:"Finance", group:"Business operations", description:"Review money, expenses and reconciliation"},
-  {id:"staff", label:"Staff", group:"Team & access", description:"Review staff memberships and access"},
-  {id:"duties", label:"Work assignments", group:"Team & access", description:"Manage Retail and Mobile Money duties"},
-  {id:"invitations", label:"Onboarding", group:"Team & access", description:"Register staff and track onboarding progress"},
+  {id:"overview", label:"Overview", group:"Workspace", description:"Choose a task or review your access"},
+  {id:"catalog", label:"Products", group:"Operations", description:"Find products, SKUs and retail prices"},
+  {id:"purchases", label:"Sales & receipts", group:"Operations", description:"Find a sale and verify its payment record"},
+  {id:"finance", label:"Finance", group:"Operations", description:"Review money, expenses and reconciliation"},
+  {id:"staff", label:"Staff", group:"Team", description:"Review staff memberships and access"},
+  {id:"duties", label:"Work assignments", group:"Team", description:"Assign retail and mobile-money duties"},
+  {id:"invitations", label:"Staff registration", group:"Team", description:"Register employees and review access status"},
   {id:"activation", label:"Business readiness", group:"Administration", description:"Review existing company readiness"},
 ];
 export function workspaceDestinations(access:Access): WorkspaceDestination[] {

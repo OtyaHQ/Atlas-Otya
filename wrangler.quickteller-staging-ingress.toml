@@ -1,3 +1,6 @@
+# RETIRED DEPLOYMENT (2027-01-01): retain this source as a provider-test reference only.
+# Do not deploy a separate ingress Worker. Future sandbox callbacks must use the
+# existing Atlas staging environment after authentication and route review.
 name = "atlas-quickteller-staging-ingress"
 main = "backend/src/quickteller-ingress.mjs"
 compatibility_date = "2026-11-11"

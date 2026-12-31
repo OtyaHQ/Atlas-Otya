@@ -466,7 +466,7 @@ export default function OtyaWorkspace() {
       </header>
       <div className="atlas-workspace-shell">
       {membership && <aside className="atlas-workspace-sidebar">
-        <div className="atlas-sidebar-company"><span>Workspace</span><strong>{membership.company_name || membership.company_slug || "Otya"}</strong><small>{role.replace(/_/g," ").toLowerCase()} · {membership.branch_name || "Company access"}</small></div>
+        <div className="atlas-sidebar-company"><strong>{membership.company_name || membership.company_slug || "Otya"}</strong><small>{role.replace(/_/g," ").toLowerCase()} · {membership.branch_name || "Company access"}</small></div>
         <button type="button" className="atlas-mobile-nav" aria-expanded={mobileNav} aria-controls="atlas-workspace-navigation" onClick={()=>setMobileNav(open=>!open)}><Menu size={20}/> {activeDestination.label}<ChevronRight size={16}/></button>
         <nav id="atlas-workspace-navigation" className={"atlas-workspace-nav" + (mobileNav ? " is-open" : "")} aria-label="Business navigation">
           {Array.from(new Set(destinations.map(item=>item.group))).map(group=><div className="atlas-nav-group" key={group}>
@@ -502,7 +502,7 @@ export default function OtyaWorkspace() {
         {(activeSection === "overview" || !membership) && pendingMemberships.length > 0 && (
           <section style={panel}>
             <div style={sectionHeader}>
-              <div><p style={eyebrow}>INVITATIONS</p><h2>Accepted, awaiting activation</h2><p style={muted}>These company memberships are pending review. They become active only after an Owner or Administrator approves them.</p></div>
+              <div><h2>Staff registration awaiting activation</h2><p style={muted}>Your manager must approve these registrations before you can use business operations.</p></div>
               <span style={counter}>{pendingMemberships.length} pending</span>
             </div>
             {pendingMemberships.map((item) => (
@@ -558,14 +558,14 @@ export default function OtyaWorkspace() {
               {session.sandbox && <div className="atlas-sandbox-notice"><ShieldCheck size={20} aria-hidden="true"/><div><strong>Sandbox · Test data only</strong><p>Real customer payments and production records are not affected here.</p></div></div>}
               <div className="atlas-home-heading"><div><h2>{membership.company_name || membership.company_slug || "Otya"}</h2><p style={muted}>{membership.branch_name || "Company access"} · {role.replace(/_/g," ").toLowerCase()}</p></div><span className="atlas-status">{membership.company_status === "ACTIVE" ? "Active" : membership.company_status === "SETUP" ? "Readiness review" : "Status unavailable"}</span></div>
               {membership.company_status === "SETUP" && <div className="atlas-sandbox-notice atlas-setup-notice"><ShieldCheck size={20} aria-hidden="true"/><div><strong>Company setup is incomplete</strong><p>Some operations are not available until an owner completes the required readiness checks.</p>{destinations.some(item=>item.id==="activation") && <a href={workspaceSectionHash("activation")} onClick={event=>{if(event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;event.preventDefault();navigate("activation");}}>Review business readiness</a>}</div></div>}
-              <section className="atlas-home-card atlas-quick-actions"><h2>What do you need to do?</h2><div className="atlas-action-grid">
+              <section className="atlas-home-card atlas-quick-actions"><h2>Start a task</h2><div className="atlas-action-grid">
                 {destinations.filter(item=>item.id!=="overview").map(item=>{const Icon=navigationIcons[item.id];return <a className="atlas-action" key={item.id} href={workspaceSectionHash(item.id)} onClick={event=>{if(event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;event.preventDefault();navigate(item.id);}}><span className="atlas-action-icon"><Icon size={22} aria-hidden="true"/></span><span><strong>{item.label}</strong><small>{item.description}</small></span><ChevronRight size={18} aria-hidden="true"/></a>;})}
               </div></section>
               <div className="atlas-kpis" aria-label="Workspace access summary">
-                <article><span>Accessible branches</span><strong>{companyDataReady ? branches.length : "—"}</strong><small>{companyDataReady ? "Available to you" : "Not available yet"}</small></article>
-                <article><span>Your work assignments</span><strong>{companyDataReady ? assignments.length : "—"}</strong><small>{companyDataReady ? "Assigned work areas" : "Not available yet"}</small></article>
+                <article><span>Branches</span><strong>{companyDataReady ? branches.length : "—"}</strong><small>{companyDataReady ? "Available to you" : "Not available yet"}</small></article>
+                <article><span>Your assignments</span><strong>{companyDataReady ? assignments.length : "—"}</strong><small>{companyDataReady ? "Assigned work areas" : "Not available yet"}</small></article>
                 {canManageStaff && <article><span>Active staff</span><strong>{companyDataReady ? staff.filter(person=>person.membership_status==="ACTIVE").length : "—"}</strong><small>{companyDataReady ? "Company memberships" : "Not available yet"}</small></article>}
-                {canInvite && <article><span>Pending registrations</span><strong>{companyDataReady ? invitations.filter(item=>item.status==="PENDING").length : "—"}</strong><small>{companyDataReady ? "Awaiting account linking" : "Not available yet"}</small></article>}
+                {canInvite && <article><span>Staff registrations pending</span><strong>{companyDataReady ? invitations.filter(item=>item.status==="PENDING").length : "—"}</strong><small>{companyDataReady ? "Awaiting account linking" : "Not available yet"}</small></article>}
               </div>
               <div className="atlas-home-details">
                 <section className="atlas-home-card"><h2>Branch access</h2>{!companyDataReady ? <p style={muted}>Branch information is loading or unavailable.</p> : branches.length ? branches.map(item=><div key={item.id} style={assignmentRow}><strong>{item.name}</strong><span style={smallMuted}>{[item.town_council,item.district].filter(Boolean).join(", ")}</span></div>):<p style={muted}>No active branches available to you.</p>}</section>
