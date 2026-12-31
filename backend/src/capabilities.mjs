@@ -9,6 +9,8 @@ export function atlasCapabilities(env = {}, requestId) {
     aiAssistantEnabled: false,
     phoneVerificationEnabled: env.PHONE_VERIFICATION_ENABLED === "true",
     salesPostingEnabled: true,
+    reviewedCashCheckout: true,
+    automaticCustomerReceipts: env.CLIENT_AUTOMATIC_RECEIPTS_ENABLED === "true",
     journalPostingEnabled: true,
     cashMovementEnabled: true,
     openingStockEnabled: true,

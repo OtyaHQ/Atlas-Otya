@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import RetailCheckout from "./retail-checkout";
 import { printCustomerReceipt, type CustomerReceipt } from "./customer-receipt-print";
 
 type Branch = { id: string; name: string };
@@ -21,7 +22,7 @@ const states:Record<string,string> = {
   NOT_CONFIRMED:"Payment not confirmed — do not release goods on this basis.",
 };
 
-export default function PurchaseLookup({ companyId, branches, defaultBranch }: { companyId:string; branches:Branch[]; defaultBranch?:string|null }) {
+export default function PurchaseLookup({ companyId, branches, defaultBranch, canCheckout=false }: { companyId:string; branches:Branch[]; defaultBranch?:string|null; canCheckout?:boolean }) {
   const [selected,setSelected] = useState("");
   const branch = branches.some(b=>b.id===selected) ? selected : branches.find(b=>b.id===defaultBranch)?.id || (branches.length===1 ? branches[0].id : "");
   const [reference,setReference] = useState("");
@@ -70,6 +71,10 @@ export default function PurchaseLookup({ companyId, branches, defaultBranch }: {
       <button className="button" type="submit" disabled={!branch||!reference.trim()}>Verify purchase</button>
       <button className="button" type="button" disabled={!branch} onClick={()=>{setReference("");lookup("");}}>Recent sales</button>
     </form>
+    {canCheckout&&branch&&<RetailCheckout key={companyId+":"+branch} companyId={companyId} branchId={branch} onIssued={(receipt,issuedBranch)=>{
+      if(issuedBranch!==branch) {setSelected(issuedBranch);setQuery(null);setResult(null);}
+      setReference(receipt);setPrintMessage("");setQuery(old=>({branch:issuedBranch,receipt,revision:(old?.revision||0)+1}));
+    }}/>}
     {active&&!visible&&<p role="status">Checking current records…</p>}
     {visible?.error&&<p role="alert">{visible.error}</p>}
     {visible?.recent&&<div><p>{visible.recent.length ? "Select a recent receipt to verify its payment." : "No recent sales in this branch."}</p>
@@ -94,5 +99,6 @@ export default function PurchaseLookup({ companyId, branches, defaultBranch }: {
     </article>}
   </section>;
 }
+
 
 

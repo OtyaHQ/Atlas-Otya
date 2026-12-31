@@ -634,7 +634,7 @@ export default function OtyaWorkspace() {
 
             {membership.status === "ACTIVE" && ["catalog","purchases","finance"].includes(activeSection) && <div className="opoint-browser-views">
               {activeSection === "catalog" && <div id="workspace-catalog" tabIndex={-1}><ProductCatalog key={companyId} companyId={companyId} canCreate={membership.company_status === "ACTIVE" && ["OWNER","ADMIN","MANAGER"].includes(role)}/></div>}
-              {activeSection === "purchases" && <div id="workspace-purchases" tabIndex={-1}><PurchaseLookup key={companyId} companyId={companyId} branches={branches} defaultBranch={membership.branch_id}/></div>}
+              {activeSection === "purchases" && <div id="workspace-purchases" tabIndex={-1}><PurchaseLookup key={companyId} companyId={companyId} branches={branches} defaultBranch={membership.branch_id} canCheckout={membership.company_status==="ACTIVE"&&["OWNER","ADMIN","MANAGER"].includes(role)}/></div>}
               {activeSection === "finance" && ["OWNER", "ADMIN", "ACCOUNTANT", "AUDITOR"].includes(role) && <div id="workspace-finance" tabIndex={-1}><FinanceControlPanel key={companyId} companyId={companyId} endpoint="/api/otyapoint/browser-views"/></div>}
             </div>}
 
@@ -753,4 +753,5 @@ const link: CSSProperties = { color: "var(--workspace-accent)" };
 const subheading: CSSProperties = { fontSize: 12, marginBottom: 10 };
 const errorBox: CSSProperties = { color: "var(--workspace-danger)", background: "var(--workspace-danger-bg)", border: "1px solid var(--workspace-danger-line)", borderRadius: 8, padding: 11, fontSize: 12, marginBottom: 12 };
 const noticeBox: CSSProperties = { color: "var(--workspace-notice)", background: "var(--workspace-notice-bg)", border: "1px solid var(--workspace-notice-line)", borderRadius: 8, padding: 11, fontSize: 12, lineHeight: 1.5, marginBottom: 12 };
+
 

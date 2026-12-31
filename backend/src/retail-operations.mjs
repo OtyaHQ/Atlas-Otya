@@ -34,11 +34,19 @@ function idempotencyKey(request) {
   return /^[A-Za-z0-9._:-]{8,80}$/.test(key) ? key : "";
 }
 
-async function replayOrConflict(db, companyId, scope, key, fingerprint, requestId) {
+async function replayOrConflict(db, companyId, scope, key, fingerprint, requestId, saleActorScope = null) {
   const prior = await db.prepare(
-    "SELECT request_fingerprint,response_status,response_body_json FROM idempotency_records WHERE company_id=?1 AND operation_scope=?2 AND idempotency_key=?3 LIMIT 1"
+    "SELECT request_fingerprint,response_status,response_body_json,resource_id FROM idempotency_records WHERE company_id=?1 AND operation_scope=?2 AND idempotency_key=?3 LIMIT 1"
   ).bind(companyId, scope, key).first();
   if (!prior) return { replay: false };
+  // A company-wide idempotency key is not authorization to read another cashier's sale.
+  // Verify the original actor/branch even after the cash session closes or rotates.
+  if (saleActorScope) {
+    const owned = await db.prepare(
+      "SELECT id FROM sales WHERE company_id=?1 AND id=?2 AND branch_id=?3 AND actor_id=?4 AND idempotency_key=?5 LIMIT 1"
+    ).bind(companyId, prior.resource_id, saleActorScope.branchId, saleActorScope.actorId, key).first();
+    if (!owned) return { response: json({error:"idempotency_key_payload_conflict",requestId},409,requestId) };
+  }
   if (prior.request_fingerprint !== fingerprint) {
     return { response: json({ error: "idempotency_key_payload_conflict", requestId }, 409, requestId) };
   }
@@ -545,7 +553,7 @@ async function createCashSale(request, env, identity, membership, context) {
   };
   const routing = await prepareReceiptRouting(env, normalized.value.customerPhone);
   const fingerprint = await sha256(JSON.stringify({...saleInput, ...(routing.fingerprint ? {receiptRouting:routing.fingerprint} : {})}));
-  const replay = await replayOrConflict(env.DB, context.companyId, "RETAIL_CASH_SALE", key, fingerprint, context.requestId);
+  const replay = await replayOrConflict(env.DB, context.companyId, "RETAIL_CASH_SALE", key, fingerprint, context.requestId, {branchId:context.scopedBranchId,actorId:identity.userId});
   if (replay.response) return replay.response;
 
   const session = await env.DB.prepare(
@@ -739,7 +747,7 @@ async function createCashSale(request, env, identity, membership, context) {
     await env.DB.batch(statements);
     return json(resultBody, 201, context.requestId);
   } catch (error) {
-    const existing = await replayOrConflict(env.DB, context.companyId, "RETAIL_CASH_SALE", key, fingerprint, context.requestId);
+    const existing = await replayOrConflict(env.DB, context.companyId, "RETAIL_CASH_SALE", key, fingerprint, context.requestId, {branchId:context.scopedBranchId,actorId:identity.userId});
     if (existing.response) return existing.response;
     const message = String(error?.message || "");
     if (message.includes("UNIQUE constraint failed") || message.includes("stock_quantity_after_mismatch")
@@ -780,6 +788,18 @@ async function quoteRetailCollection(request, env, membership, context) {
 
 export async function handleRetailWriteRoutes(request, env, identity, membership, context) {
   const url = new URL(request.url);
+  // Read-only recovery after a lost response. The key is not proof of ownership.
+  if (url.pathname === "/v1/retail/cash-sale-status" && request.method === "GET") {
+    const access = await requireWorkArea(request, membership, context, "RETAIL", ["OWNER","ADMIN","MANAGER","CASHIER"]);
+    if (access.response) return access.response;
+    const key=request.headers.get("idempotency-key") || "";
+    if (!/^[A-Za-z0-9._:-]{8,80}$/.test(key)) return json({error:"idempotency_key_required",requestId:context.requestId},400,context.requestId);
+    const row=await env.DB.prepare(
+      "SELECT receipt_number,status,total_amount,currency FROM sales WHERE company_id=?1 AND branch_id=?2 AND actor_id=?3 AND idempotency_key=?4 LIMIT 1"
+    ).bind(context.companyId,context.scopedBranchId,identity.userId,key).first();
+    if (!row) return json({error:"cash_sale_not_observed",requestId:context.requestId},404,context.requestId);
+    return json({data:{receiptNumber:row.receipt_number,status:row.status,totalAmount:row.total_amount,currency:row.currency},requestId:context.requestId},200,context.requestId);
+  }
   if (url.pathname === "/v1/retail/collection-quote" && request.method === "POST") {
     return quoteRetailCollection(request, env, membership, context);
   }

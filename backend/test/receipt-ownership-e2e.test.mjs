@@ -77,6 +77,19 @@ test("actual Atlas cash issuance associates only a consented OID subject, preser
     const replayBody=await replay.json();
     assert.equal(replayBody.idempotentReplay,true);
     assert.equal(replayBody.data.issuedReceiptId,issuedBody.data.issuedReceiptId);
+    // A recovery reference is not a bearer capability. Only the original
+    // authenticated cashier in the original branch may recover the result,
+    // including when another active administrator knows the retry key.
+    db.sqlite.prepare("INSERT INTO staff_memberships(id,company_id,branch_id,identity_subject,display_name,email,role_key,status) VALUES (?,?,?,?,?,?,?,?)").run("synthetic-admin-membership",data.company.id,data.branch.id,"synthetic-other","Other admin","synthetic-other@local.invalid","ADMIN","ACTIVE");
+    const recover=(actor,key)=>call("/v1/retail/cash-sale-status",{actor,headers:{...headers,"idempotency-key":key}});
+    const recorded=await recover("synthetic-owner","receipt-sale-001");
+    assert.equal(recorded.status,200);
+    assert.deepEqual((await recorded.json()).data,{receiptNumber:issuedBody.data.receiptNumber,status:"COMPLETED",totalAmount:1500,currency:"UGX"});
+    assert.equal((await recover("synthetic-other","receipt-sale-001")).status,404);
+    assert.equal((await recover("synthetic-owner","receipt-unknown-01")).status,404);
+    assert.equal((await call("/v1/sales",{actor:"synthetic-other",method:"POST",body:numberRequest,headers:{...headers,"idempotency-key":"receipt-sale-001"}})).status,409);
+    assert.equal(count("sales"),1);
+
     assert.equal((await post("/v1/sales",{...numberRequest,customerPhone:"+256700000002"},"receipt-sale-001")).status,409);
     assert.equal((await post("/v1/sales",{...numberRequest,expectedTotalAmount:1200},"receipt-sale-001")).status,409);
     assert.equal(resolutionCalls,1);
