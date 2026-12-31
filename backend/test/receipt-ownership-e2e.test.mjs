@@ -1,0 +1,96 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import worker from "../src/index.mjs";
+import { openRehearsalDatabase } from "../portable/sqlite-d1.mjs";
+import { bootstrapRehearsal } from "../portable/bootstrap.mjs";
+
+test("actual Atlas cash issuance associates only a consented OID subject, preserves guests and rolls back atomically", async () => {
+  const db = openRehearsalDatabase();
+  try {
+    bootstrapRehearsal(db.sqlite);
+    const serviceToken = "synthetic-only-atlas-receipt-service";
+    const phone = "+256700000001";
+    let resolutionCalls = 0;
+    let oidUnavailable = false;
+    const OID = { async fetch(req) {
+      const u = new URL(req.url);
+      assert.equal(u.origin, "https://oid");
+      const token = req.headers.get("authorization") || "";
+      const actor = token.slice(7);
+      if (!["synthetic-owner", "synthetic-customer", "synthetic-other"].includes(actor)) return new Response(null,{status:401});
+      if (u.pathname === "/auth/verify") return Response.json({ok:true,user_id:actor,email:actor+"@local.invalid",email_verified:true});
+      if (u.pathname === "/auth/me") return Response.json({ok:true,user:{id:actor,is_verified:1,phone_verified:true}});
+      assert.equal(u.pathname, "/internal/atlas/receipt-recipient");
+      assert.equal(actor, "synthetic-owner");
+      assert.equal(req.headers.get("x-otya-service"), "atlas-receipts");
+      assert.equal(req.headers.get("x-otya-service-token"), serviceToken);
+      resolutionCalls++;
+      if (oidUnavailable) return new Response(null,{status:503});
+      const body = await req.json();
+      assert.equal(typeof body.branch_id,"string");
+      return Response.json({ok:true,recipient_subject:body.phone_number===phone ? "synthetic-customer" : null});
+    }};
+    const env={DB:db.DB,OID,OTYAPOINT_BOOTSTRAP_OWNER_ID:"synthetic-owner",PAYMENT_EXECUTION_ENABLED:"false",
+      PROVIDER_EXECUTION_ENABLED:"false",PHONE_VERIFICATION_ENABLED:"false",ACCOUNT_EVENT_EMAIL_ENABLED:"false",
+      CLIENT_AUTOMATIC_RECEIPTS_ENABLED:"true",CLIENT_RECEIPT_HISTORY_ENABLED:"true",CLIENT_RECEIPT_SERVICE_TOKEN:serviceToken};
+    const call=(path,{actor="synthetic-owner",method="GET",body,headers={}}={})=>worker.fetch(new Request("https://opoint.invalid"+path,{
+      method,headers:{authorization:"Bearer "+actor,...headers,...(body?{"content-type":"application/json"}:{})},...(body?{body:JSON.stringify(body)}:{})
+    }),env);
+    const created=await call("/v1/companies",{method:"POST",headers:{"idempotency-key":"receipt-company-01"},body:{displayName:"Synthetic Retail",branchName:"Main",ownerName:"Owner"}});
+    assert.equal(created.status,201,await created.clone().text());
+    const {data}=await created.json();
+    db.sqlite.prepare("UPDATE companies SET status='ACTIVE' WHERE id=?").run(data.company.id);
+    const headers={"x-company-id":data.company.id,"x-branch-id":data.branch.id};
+    const post=(path,body,key)=>call(path,{method:"POST",body,headers:{...headers,"idempotency-key":key}});
+    const productResponse=await post("/v1/products",{sku:"RECEIPT-01",name:"Synthetic item",costAmount:1000,sellingAmount:1500},"receipt-product-01");
+    assert.equal(productResponse.status,201,await productResponse.clone().text());
+    const product=(await productResponse.json()).data;
+    assert.equal((await post("/v1/stock/opening",{productId:product.id,quantity:8,reason:"Synthetic stock"},"receipt-stock-001")).status,201);
+    const drawer=await db.DB.prepare("SELECT id FROM cash_accounts WHERE company_id=?1").bind(data.company.id).first();
+    const sessionResponse=await post("/v1/cash/sessions",{cashAccountId:drawer.id,openingAmount:0},"receipt-session-01");
+    assert.equal(sessionResponse.status,201,await sessionResponse.clone().text());
+    const session=(await sessionResponse.json()).data;
+    const sale={paymentMethod:"CASH",cashSessionId:session.id,items:[{productId:product.id,quantity:1}]};
+    const numberRequest={...sale,customerPhone:phone,customerReceiptRequested:true};
+    const count=table=>db.sqlite.prepare("SELECT count(*) AS n FROM "+table).get().n;
+    assert.equal((await post("/v1/sales",{...numberRequest,recipientSubject:"synthetic-other"},"receipt-invalid-01")).status,400);
+    assert.equal((await post("/v1/sales",{...sale,customerPhone:phone},"receipt-invalid-02")).status,400);
+    assert.equal(resolutionCalls,0);
+    const issued=await post("/v1/sales",numberRequest,"receipt-sale-001");
+    assert.equal(issued.status,201,await issued.clone().text());
+    const issuedBody=await issued.json();
+    assert.equal(issuedBody.data.totalAmount,1500);
+    assert.doesNotMatch(JSON.stringify(issuedBody),/synthetic-customer|256700000001/);
+    assert.equal(count("customer_receipt_owners"),1);
+    const owner=db.sqlite.prepare("SELECT receipt_id,identity_subject FROM customer_receipt_owners").get();
+    assert.equal(owner.identity_subject,"synthetic-customer");
+    assert.equal(owner.receipt_id,issuedBody.data.issuedReceiptId);
+    const replay=await post("/v1/sales",{...numberRequest,customerPhone:"0700 000 001"},"receipt-sale-001");
+    assert.ok([200,201].includes(replay.status));
+    const replayBody=await replay.json();
+    assert.equal(replayBody.idempotentReplay,true);
+    assert.equal(replayBody.data.issuedReceiptId,issuedBody.data.issuedReceiptId);
+    assert.equal((await post("/v1/sales",{...numberRequest,customerPhone:"+256700000002"},"receipt-sale-001")).status,409);
+    assert.equal(resolutionCalls,1);
+    assert.equal((await post("/v1/sales",{...numberRequest,customerPhone:"+256700000002"},"receipt-sale-002")).status,201);
+    oidUnavailable=true;
+    assert.equal((await post("/v1/sales",numberRequest,"receipt-sale-003")).status,201);
+    oidUnavailable=false;
+    assert.equal(count("sales"),3);
+    assert.equal(count("issued_receipts"),3);
+    assert.equal(count("customer_receipt_owners"),1);
+    const receiptHistory=await call("/v1/client/receipts",{actor:"synthetic-customer"});
+    assert.equal(receiptHistory.status,200,await receiptHistory.clone().text());
+    assert.equal((await receiptHistory.json()).receipts[0].receiptNumber,issuedBody.data.receiptNumber);
+    assert.deepEqual((await (await call("/v1/client/receipts",{actor:"synthetic-other"})).json()).receipts,[]);
+    // A forced ownership-insert error must roll back the actual cash batch.
+    const before=Object.fromEntries(["sales","issued_receipts","customer_receipt_owners","journal_entries","stock_movements","payment_intents"].map(t=>[t,count(t)]));
+    db.sqlite.exec("CREATE TRIGGER test_owner_failure BEFORE INSERT ON customer_receipt_owners BEGIN SELECT RAISE(ABORT,'synthetic forced ownership failure'); END;");
+    const failed=await post("/v1/sales",numberRequest,"receipt-sale-004");
+    assert.ok(failed.status>=400,await failed.clone().text());
+    for(const [table,n] of Object.entries(before))assert.equal(count(table),n,table+" rolled back");
+    // Verify no raw phone is in stored receipt or retry metadata.
+    for(const row of db.sqlite.prepare("SELECT * FROM issued_receipts").all())assert.doesNotMatch(JSON.stringify(row),/256700000001|synthetic-customer/);
+    for(const row of db.sqlite.prepare("SELECT * FROM idempotency_records").all())assert.doesNotMatch(JSON.stringify(row),/256700000001|synthetic-customer/);
+  } finally { db.close(); }
+});

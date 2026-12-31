@@ -1,4 +1,5 @@
 import { calculateSaleAmounts } from "./sales.mjs";
+import { normalizeReceiptPhone, prepareReceiptRouting, resolveReceiptRecipient, receiptOwnerStatement } from "./customer-receipt-automatic.mjs";
 import { normalizeRetailQuoteRequest, createRetailQuote, projectCashSaleReceipt } from "./retail-collection.mjs";
 import { validateJournalLines } from "./ledger.mjs";
 import { canPerformWorkAreaWrite } from "./work-assignments.mjs";
@@ -101,7 +102,14 @@ export function validateRetailSaleRequest(body) {
     items.push({ productId, quantity });
   }
   const customerId = clean(body?.customerId, 80) || null;
-  return { value: { cashSessionId, items, customerId } };
+  if (['customerSubject','identitySubject','recipientSubject'].some(key => Object.hasOwn(body,key)))
+    return { error: 'customer_identity_must_be_resolved', status: 400 };
+  const hasPhone = body?.customerPhone != null && body.customerPhone !== "";
+  const customerPhone = hasPhone ? normalizeReceiptPhone(body.customerPhone) : null;
+  if ((hasPhone && (!customerPhone || body.customerReceiptRequested !== true)) ||
+      (!hasPhone && body.customerReceiptRequested === true))
+    return { error: 'verified_customer_receipt_request_required', status: 400 };
+  return { value: { cashSessionId, items, customerId, ...(customerPhone ? {customerPhone} : {}) } };
 }
 
 export function calculateCashDifference(expected, counted) {
@@ -528,7 +536,8 @@ async function createCashSale(request, env, identity, membership, context) {
     branchId: context.scopedBranchId,
     paymentMethod: "CASH",
   };
-  const fingerprint = await sha256(JSON.stringify(saleInput));
+  const routing = await prepareReceiptRouting(env, normalized.value.customerPhone);
+  const fingerprint = await sha256(JSON.stringify({...saleInput, ...(routing.fingerprint ? {receiptRouting:routing.fingerprint} : {})}));
   const replay = await replayOrConflict(env.DB, context.companyId, "RETAIL_CASH_SALE", key, fingerprint, context.requestId);
   if (replay.response) return replay.response;
 
@@ -616,6 +625,9 @@ async function createCashSale(request, env, identity, membership, context) {
   const validJournal = validateJournalLines(journalLines);
   if (!validJournal.ok) return json({ error: validJournal.error, requestId: context.requestId }, 400, context.requestId);
 
+  // Identity lookup is optional: a verified/consented recipient is assigned
+  // atomically with the receipt; unavailable identity falls back to paper.
+  const recipient = await resolveReceiptRecipient(request, env, identity, context, normalized.value.customerPhone, routing);
   const saleId = crypto.randomUUID();
   const paymentId = crypto.randomUUID();
   const journalId = crypto.randomUUID();
@@ -698,6 +710,7 @@ async function createCashSale(request, env, identity, membership, context) {
     ).bind(issuedReceiptId, context.companyId, context.scopedBranchId, receiptNumber, saleId,
       amounts.value.totalAmount, JSON.stringify(receiptSnapshot), reservedVerificationHash,
       "RETAIL_SALE:" + saleId, identity.userId),
+    ...(recipient ? [receiptOwnerStatement(env.DB,{companyId:context.companyId,receiptId:issuedReceiptId,subject:recipient,actorId:identity.userId})] : []),
     env.DB.prepare(
       "UPDATE cash_sessions SET expected_closing_amount=COALESCE(expected_closing_amount,opening_amount)+?1 WHERE company_id=?2 AND id=?3 AND status='OPEN'"
     ).bind(amounts.value.totalAmount, context.companyId, session.id),

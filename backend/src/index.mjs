@@ -18,6 +18,7 @@ import {
 import { atlasCapabilities } from "./capabilities.mjs";
 import { handleExternalAgencyRecord } from "./external-agency-record.mjs";
 import { handleRetailWriteRoutes } from "./retail-operations.mjs";
+import { handleCustomerReceiptHistory } from "./customer-receipt-history.mjs";
 import { PURCHASE_LOOKUP_SQL, normalizePurchaseReference, projectPurchaseLookup } from "./purchase-lookup.mjs";
 import { projectRetailSaleHistory } from "./retail-collection.mjs";
 import { handleGovernanceRoutes } from "./governance.mjs";
@@ -704,6 +705,7 @@ async function handle(request, env) {
   const verified = await verifyIdentity(request, env);
   if (verified.response) return verified.response;
   const identity = verified.identity;
+  if (url.pathname === '/v1/client/receipts') return handleCustomerReceiptHistory(request,env,identity,requestId);
 
   const myProviderOperatorAssignments = await handleMyProviderOperatorAssignments(request, env, identity, requestId);
   if (myProviderOperatorAssignments) return myProviderOperatorAssignments;
